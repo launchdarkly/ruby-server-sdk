@@ -53,6 +53,9 @@ get '/' do
       'flag-change-listeners',
       'flag-value-change-listeners',
       'fdv1-fallback',
+      'wrapper',
+      'service-endpoints',
+      'tls:verify-peer',
     ],
   }.to_json
 end
