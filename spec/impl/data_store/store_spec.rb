@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "aws-sdk-dynamodb"
 require "ldclient-rb/impl/data_store/store"
 require "ldclient-rb/impl/broadcaster"
 require "ldclient-rb/impl/data_store"
@@ -635,6 +636,71 @@ module LaunchDarkly
               expect(stored_flag[:version]).to eq(1)
             end
 
+            it "writes deleted items to persistent store as tombstones with string keys" do
+              put_changes = [
+                LaunchDarkly::Interfaces::DataSystem::Change.new(
+                  action: LaunchDarkly::Interfaces::DataSystem::ChangeType::PUT,
+                  kind: LaunchDarkly::Interfaces::DataSystem::ObjectKind::FLAG,
+                  key: flag_key,
+                  version: 1,
+                  object: flag_data
+                ),
+                LaunchDarkly::Interfaces::DataSystem::Change.new(
+                  action: LaunchDarkly::Interfaces::DataSystem::ChangeType::PUT,
+                  kind: LaunchDarkly::Interfaces::DataSystem::ObjectKind::SEGMENT,
+                  key: segment_key,
+                  version: 1,
+                  object: segment_data
+                ),
+              ]
+              subject.apply(
+                LaunchDarkly::Interfaces::DataSystem::ChangeSet.new(
+                  intent_code: LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_FULL,
+                  changes: put_changes,
+                  selector: LaunchDarkly::Interfaces::DataSystem::Selector.no_selector
+                ),
+                true
+              )
+
+              delete_changes = [
+                LaunchDarkly::Interfaces::DataSystem::Change.new(
+                  action: LaunchDarkly::Interfaces::DataSystem::ChangeType::DELETE,
+                  kind: LaunchDarkly::Interfaces::DataSystem::ObjectKind::FLAG,
+                  key: flag_key,
+                  version: 2,
+                  object: nil
+                ),
+                LaunchDarkly::Interfaces::DataSystem::Change.new(
+                  action: LaunchDarkly::Interfaces::DataSystem::ChangeType::DELETE,
+                  kind: LaunchDarkly::Interfaces::DataSystem::ObjectKind::SEGMENT,
+                  key: segment_key,
+                  version: 2,
+                  object: nil
+                ),
+              ]
+              subject.apply(
+                LaunchDarkly::Interfaces::DataSystem::ChangeSet.new(
+                  intent_code: LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_CHANGES,
+                  changes: delete_changes,
+                  selector: LaunchDarkly::Interfaces::DataSystem::Selector.no_selector
+                ),
+                true
+              )
+
+              # Write the memory store back to the persistent store.
+              error = subject.commit
+
+              # The persistent store holds a tombstone for each deleted item.
+              expect(error).to be_nil
+              [[FEATURES, flag_key], [SEGMENTS, segment_key]].each do |kind, key|
+                tombstone = persistent_store.data[kind][key]
+                expect(tombstone).not_to be_nil
+                expect(tombstone[:deleted]).to be true
+                expect(tombstone[:version]).to eq(2)
+                expect(tombstone[:key]).to eq(key.to_s)
+              end
+            end
+
             it "returns exception when persistent store fails" do
               failing_store = StubPersistentStore.new(should_fail: true)
               subject.with_persistence(failing_store, true, nil)
@@ -658,6 +724,99 @@ module LaunchDarkly
               error = subject.commit
               expect(error).to be_a(RuntimeError)
               expect(error.message).to include("Simulated persistent store failure")
+            end
+          end
+
+          context "with a DynamoDB store" do
+            # The AWS SDK's stubbed client takes the place of DynamoDB. Its own retries are turned off.
+            let(:table) { "test-table" }
+            let(:client) do
+              Aws::DynamoDB::Client.new(
+                stub_responses: true,
+                region: "us-east-1",
+                credentials: Aws::Credentials.new("key", "secret"),
+                retry_limit: 0
+              )
+            end
+
+            # The requests in each batch write, such as "put features:test_flag", and the JSON of
+            # each item that a batch writes.
+            let(:batch_requests) { [] }
+            let(:batch_items) { {} }
+
+            # By the time a stub sees a request, the client has changed each attribute value into its
+            # wire form ({ s: "a" }).
+            def wire_key(attrs)
+              "#{attrs['namespace'][:s]}:#{attrs['key'][:s]}"
+            end
+
+            before do
+              # The table holds the flag from an earlier write.
+              client.stub_responses(:query, lambda { |context|
+                namespace = context.params[:key_conditions]["namespace"][:attribute_value_list].first[:s]
+                { items: namespace == "features" ? [{ "namespace" => "features", "key" => flag_key.to_s }] : [] }
+              })
+              client.stub_responses(:batch_write_item, lambda { |context|
+                context.params[:request_items][table].each do |request|
+                  if request[:put_request]
+                    item = request[:put_request][:item]
+                    batch_requests << "put #{wire_key(item)}"
+                    batch_items[wire_key(item)] = JSON.parse(item["item"][:s], symbolize_names: true)
+                  else
+                    batch_requests << "delete #{wire_key(request[:delete_request][:key])}"
+                  end
+                end
+                { unprocessed_items: {} }
+              })
+              client.stub_responses(:put_item, {})
+
+              dynamodb_store = LaunchDarkly::Integrations::DynamoDB.new_feature_store(
+                table, existing_client: client, expiration: 0, logger: logger
+              )
+              status_provider = StatusProviderV2.new(dynamodb_store, LaunchDarkly::Impl::Broadcaster.new(Concurrent::ImmediateExecutor.new, logger))
+              wrapper = FeatureStoreClientWrapperV2.new(dynamodb_store, status_provider, logger)
+              subject.with_persistence(wrapper, true, status_provider)
+            end
+
+            it "writes a deleted flag as a tombstone and does not also delete it" do
+              put = LaunchDarkly::Interfaces::DataSystem::Change.new(
+                action: LaunchDarkly::Interfaces::DataSystem::ChangeType::PUT,
+                kind: LaunchDarkly::Interfaces::DataSystem::ObjectKind::FLAG,
+                key: flag_key,
+                version: 1,
+                object: flag_data
+              )
+              subject.apply(
+                LaunchDarkly::Interfaces::DataSystem::ChangeSet.new(
+                  intent_code: LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_FULL,
+                  changes: [put],
+                  selector: LaunchDarkly::Interfaces::DataSystem::Selector.no_selector
+                ),
+                true
+              )
+              delete = LaunchDarkly::Interfaces::DataSystem::Change.new(
+                action: LaunchDarkly::Interfaces::DataSystem::ChangeType::DELETE,
+                kind: LaunchDarkly::Interfaces::DataSystem::ObjectKind::FLAG,
+                key: flag_key,
+                version: 2,
+                object: nil
+              )
+              subject.apply(
+                LaunchDarkly::Interfaces::DataSystem::ChangeSet.new(
+                  intent_code: LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_CHANGES,
+                  changes: [delete],
+                  selector: LaunchDarkly::Interfaces::DataSystem::Selector.no_selector
+                ),
+                true
+              )
+              batch_requests.clear
+
+              # Write the memory store back, as the outage recovery does.
+              expect(subject.commit).to be_nil
+
+              # DynamoDB rejects a batch that puts and deletes the same item.
+              expect(batch_requests).to eq(["put features:#{flag_key}"])
+              expect(batch_items["features:#{flag_key}"]).to include(key: flag_key.to_s, deleted: true, version: 2)
             end
           end
 
