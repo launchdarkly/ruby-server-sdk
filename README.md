@@ -16,7 +16,7 @@ LaunchDarkly overview
 Supported Ruby versions
 -----------------------
 
-This version of the LaunchDarkly SDK has a minimum Ruby version of 3.4.0. On JRuby, the minimum is JRuby 10.0, which requires Java 21.
+While this version of the LaunchDarkly SDK requires Ruby 3.4.0 or later (or JRuby 10.0 or later, which requires Java 21), you should use the latest patched version of a supported Ruby or JRuby release.
 
 Getting started
 -----------
