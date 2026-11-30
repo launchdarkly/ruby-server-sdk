@@ -403,7 +403,13 @@ module LaunchDarkly
         success = flush_workers.post do
           begin
             events_out = @formatter.make_output_events(payload.events, payload.summary)
-            result = @event_sender.send_event_data(events_out.to_json, "#{events_out.length} events", false)
+            begin
+              body = events_out.to_json
+            rescue StandardError
+              events_out = drop_unserializable_events(events_out)
+              body = events_out.to_json
+            end
+            result = @event_sender.send_event_data(body, "#{events_out.length} events", false)
             @disabled.value = true if result.must_shutdown
             unless result.time_from_server.nil?
               @last_known_past_time.value = (result.time_from_server.to_f * 1000).to_i
@@ -415,6 +421,17 @@ module LaunchDarkly
         outbox.clear if success # Reset our internal state, these events now belong to the flush worker
       else
         @events_in_last_batch = 0
+      end
+    end
+
+    # Called only after the batch failed to serialize, so that one bad event does not discard the rest.
+    private def drop_unserializable_events(events_out)
+      events_out.select do |event|
+        event.to_json
+        true
+      rescue StandardError => e
+        @config.logger.warn { "[LDClient] Dropping #{event[:kind]} event that cannot be serialized to JSON: #{e.class}" }
+        false
       end
     end
 

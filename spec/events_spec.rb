@@ -488,6 +488,24 @@ module LaunchDarkly
       end
     end
 
+    [
+      ["a nested non-finite number", { "scores" => [Float::NAN] }],
+      ["a string that is not valid UTF-8", { "name" => "\xff" }],
+    ].each do |description, bad_data|
+      it "drops custom event whose data has #{description} without losing other events" do
+        with_processor_and_sender(default_config, starting_timestamp) do |ep, sender|
+          ep.record_custom_event(context, 'healthy', nil, 42)
+          ep.record_custom_event(context, 'measurement', bad_data)
+
+          output = flush_and_get_events(ep, sender)
+          expect(output).to contain_exactly(
+            eq(index_event(default_config, context)),
+            eq(custom_event(default_config, context, 'healthy', nil, 42))
+          )
+        end
+      end
+    end
+
     it "filters context in custom event" do
       config = Config.new(default_config_opts.merge(all_attributes_private: true))
       with_processor_and_sender(config, starting_timestamp) do |ep, sender|
