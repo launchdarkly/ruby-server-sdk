@@ -50,7 +50,7 @@ module LaunchDarkly
           end
 
           def not_modified_response
-            HTTP::Response.new(status: 304, version: "1.1", uri: uri)
+            HTTP::Response.new(status: 304, version: "1.1", uri: uri, body: "")
           end
 
           def flag_on(result)
