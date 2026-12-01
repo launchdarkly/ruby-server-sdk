@@ -9,6 +9,70 @@ module LaunchDarkly
     module DataSystem
       [HTTPPollingRequester, HTTPFDv1PollingRequester].each do |requester_class|
         RSpec.describe requester_class do
+          let(:uri) { "http://sdk.example.com" }
+          let(:http_config) { HttpConfigOptions.new(base_uri: uri) }
+          let(:requester) { requester_class.new("sdk_key", http_config, Config.new(logger: $null_log)) }
+
+          # Records the If-None-Match header of each request.
+          let(:sent_etags) { [] }
+
+          # Stubs the HTTP client. The block gets the If-None-Match header and returns the response.
+          def stub_server
+            client = instance_double(HTTP::Client)
+            allow(Impl::Util).to receive(:new_http_client).with(http_config).and_return(client)
+            allow(client).to receive(:use).with(:auto_inflate).and_return(client)
+            allow(client).to receive(:headers).and_return(client)
+            allow(client).to receive(:request) do |_method, _uri, headers:|
+              sent_etags << headers["If-None-Match"]
+              yield headers["If-None-Match"]
+            end
+          end
+
+          def valid_body(flag_on)
+            flag = { key: "flag", version: 1, on: flag_on }
+            if described_class == HTTPPollingRequester
+              {
+                events: [
+                  { event: "server-intent",
+                    data: { payloads: [{ id: "p", target: 1, intentCode: "xfer-full", reason: "payload-missing" }] } },
+                  { event: "put-object", data: { key: "flag", kind: "flag", version: 1, object: flag } },
+                  { event: "payload-transferred", data: { state: "(p:p:1)", version: 1 } },
+                ],
+              }.to_json
+            else
+              { flags: { flag: flag }, segments: {} }.to_json
+            end
+          end
+
+          def ok_response(body, etag = nil)
+            headers = etag.nil? ? {} : { "ETag" => etag }
+            HTTP::Response.new(status: 200, version: "1.1", uri: uri, headers: headers, body: body)
+          end
+
+          def not_modified_response
+            HTTP::Response.new(status: 304, version: "1.1", uri: uri)
+          end
+
+          def flag_on(result)
+            expect(result).to be_success
+            result.value.changes.detect { |c| c.key.to_s == "flag" }.object[:on]
+          end
+
+          it "clears the ETag when an accepted payload has no ETag" do
+            responses = [ok_response(valid_body(false), '"a"'), ok_response(valid_body(true))]
+            stub_server do |if_none_match|
+              next responses.shift unless responses.empty?
+
+              # The server reverts to the payload for ETag "a".
+              if_none_match == '"a"' ? not_modified_response : ok_response(valid_body(false), '"a"')
+            end
+
+            expect(flag_on(requester.fetch(nil))).to be false
+            expect(flag_on(requester.fetch(nil))).to be true
+            expect(flag_on(requester.fetch(nil))).to be false
+            expect(sent_etags).to eq([nil, '"a"', nil])
+          end
+
           it "does not revalidate a rejected payload with its ETag" do
             http_config = HttpConfigOptions.new(base_uri: "http://sdk.example.com")
             client = instance_double(HTTP::Client)
