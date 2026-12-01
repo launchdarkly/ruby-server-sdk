@@ -9,6 +9,29 @@ module LaunchDarkly
     module DataSystem
       [HTTPPollingRequester, HTTPFDv1PollingRequester].each do |requester_class|
         RSpec.describe requester_class do
+          it "does not revalidate a rejected payload with its ETag" do
+            http_config = HttpConfigOptions.new(base_uri: "http://sdk.example.com")
+            client = instance_double(HTTP::Client)
+            allow(Impl::Util).to receive(:new_http_client).with(http_config).and_return(client)
+            allow(client).to receive(:use).with(:auto_inflate).and_return(client)
+            allow(client).to receive(:headers).and_return(client)
+
+            uri = "http://sdk.example.com"
+            etag = '"rejected"'
+            allow(client).to receive(:request) do |_method, _uri, headers:|
+              if headers["If-None-Match"] == etag
+                HTTP::Response.new(status: 304, version: "1.1", uri: uri)
+              else
+                HTTP::Response.new(status: 200, version: "1.1", uri: uri,
+                                   headers: { "ETag" => etag }, body: '{"events":false,"flags":[]}')
+              end
+            end
+
+            requester = requester_class.new("sdk_key", http_config, Config.new(logger: $null_log))
+            expect(requester.fetch(nil).error).to start_with("Invalid")
+            expect(requester.fetch(nil).error).to start_with("Invalid")
+          end
+
           it "abandons a connect attempt after the connect timeout" do
             socket_factory = HangingSocketFactory.new
             http_config = HttpConfigOptions.new(
