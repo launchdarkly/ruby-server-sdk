@@ -73,6 +73,33 @@ module LaunchDarkly
             expect(sent_etags).to eq([nil, '"a"', nil])
           end
 
+          it "revalidates an accepted payload with its ETag" do
+            responses = [ok_response(valid_body(false), '"a"'), not_modified_response]
+            stub_server { responses.shift }
+
+            expect(requester.fetch(nil)).to be_success
+            result = requester.fetch(nil)
+
+            expect(sent_etags).to eq([nil, '"a"'])
+            expect(result).to be_success
+            expect(result.value.intent_code).to eq(Interfaces::DataSystem::IntentCode::TRANSFER_NONE)
+            expect(result.value.changes).to be_empty
+          end
+
+          it "keeps the ETag of the last accepted payload after a rejected payload" do
+            responses = [
+              ok_response(valid_body(false), '"a"'),
+              ok_response('{"events":false,"flags":[]}', '"b"'),
+              not_modified_response,
+            ]
+            stub_server { responses.shift }
+
+            expect(requester.fetch(nil)).to be_success
+            expect(requester.fetch(nil).error).to start_with("Invalid")
+            expect(requester.fetch(nil)).to be_success
+            expect(sent_etags).to eq([nil, '"a"', '"a"'])
+          end
+
           it "does not revalidate a rejected payload with its ETag" do
             http_config = HttpConfigOptions.new(base_uri: "http://sdk.example.com")
             client = instance_double(HTTP::Client)
