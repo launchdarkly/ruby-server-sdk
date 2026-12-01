@@ -197,6 +197,46 @@ module LaunchDarkly
         end
       end
 
+      [
+        ["malformed JSON", '{"flags":{', JSON::ParserError],
+        ["an invalid payload structure", '{"flags":"not-an-object","segments":{}}', StandardError],
+      ].each do |desc, rejected_body, error_class|
+        it "does not cache the ETag of a response with #{desc}" do
+          payload_a = DataSetBuilder.new.flag(FlagBuilder.new("a").build)
+          payload_b = DataSetBuilder.new.flag(FlagBuilder.new("b").build)
+          with_server do |server|
+            with_requestor(server.base_uri.to_s) do |requestor|
+              server.setup_response("/") do |_, res|
+                res.status = 200
+                res.body = payload_a.to_json
+                res["ETag"] = "etag-a"
+              end
+              expect(requestor.request_all_data).to eq payload_a.to_store_data
+
+              server.setup_response("/") do |_, res|
+                res.status = 200
+                res.body = rejected_body
+                res["ETag"] = "etag-b"
+              end
+              expect { requestor.request_all_data }.to raise_error(error_class)
+
+              server.setup_response("/") do |req, res|
+                if req.header["if-none-match"] == ["etag-b"]
+                  res.status = 304
+                else
+                  res.status = 200
+                  res.body = payload_b.to_json
+                  res["ETag"] = "etag-b"
+                end
+              end
+              data = requestor.request_all_data
+              expect(server.requests[2].header).not_to include({ "if-none-match" => [ "etag-b" ] })
+              expect(data).to eq payload_b.to_store_data
+            end
+          end
+        end
+      end
+
       it "uses UTF-8 encoding by default" do
         expected_data = DataSetBuilder.new.flag(FlagBuilder.new("flagkey").variations("blue", "grėeń").build)
         with_server do |server|
