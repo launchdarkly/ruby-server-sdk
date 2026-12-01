@@ -68,13 +68,14 @@ module LaunchDarkly
               end
 
               response = http_client.request("POST", uri, headers: headers, body: body)
+              # must fully read body for persistent connections
+              response.to_s
             rescue StandardError => exn
+              http_client.close
               @logger.warn { "[LDClient] Error sending events: #{exn.inspect}." }
               next
             end
             status = response.status.code
-            # must fully read body for persistent connections
-            body = response.to_s
             if status >= 200 && status < 300
               res_time = nil
               unless response.headers["date"].nil?

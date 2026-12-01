@@ -28,6 +28,34 @@ module LaunchDarkly
           sender.stop
         end
       end
+
+      it "retries with the same payload ID when reading a 503 response times out" do
+        client = instance_double(HTTP::Client, close: nil)
+        allow(Util).to receive(:new_http_client).and_return(client)
+        unavailable = HTTP::Response.new(status: 503, version: "1.1")
+        allow(unavailable).to receive(:to_s).and_raise(HTTP::TimeoutError)
+        success = HTTP::Response.new(status: 200, version: "1.1")
+        allow(success).to receive(:to_s).and_return("")
+        requests = []
+        expect(client).to receive(:request).ordered do |method, uri, **options|
+          requests << [method, uri, options]
+          unavailable
+        end
+        expect(client).to receive(:close).ordered
+        expect(client).to receive(:request).ordered do |method, uri, **options|
+          requests << [method, uri, options]
+          success
+        end
+
+        sender = EventSender.new("sdk_key", Config.new(logger: $null_log), 0)
+        ensure_stop(sender) do
+          result = sender.send_event_data("[]", "events", false)
+
+          expect(result.success).to be true
+          expect(requests.first.last[:headers]["X-LaunchDarkly-Payload-ID"]).not_to be_nil
+          expect(requests.last).to eq requests.first
+        end
+      end
     end
 
     describe EventSender, flaky: true do
