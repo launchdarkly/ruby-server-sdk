@@ -346,12 +346,12 @@ module LaunchDarkly
             body = response.to_s
             data = JSON.parse(body, symbolize_names: true)
             etag = response_headers["etag"]
-            @etag = etag unless etag.nil?
 
             @config.logger.debug { "[LDClient] #{uri} response status:[#{status}] ETag:[#{etag}]" }
 
             changeset_result = LaunchDarkly::Impl::DataSystem.polling_payload_to_changeset(data)
             if changeset_result.success?
+              @etag = etag
               LaunchDarkly::Result.success(changeset_result.value, response_headers)
             else
               LaunchDarkly::Result.fail(changeset_result.error, changeset_result.exception, response_headers)
@@ -434,12 +434,12 @@ module LaunchDarkly
             body = response.to_s
             data = JSON.parse(body, symbolize_names: true)
             etag = response_headers["etag"]
-            @etag = etag unless etag.nil?
 
             @config.logger.debug { "[LDClient] #{uri} response status:[#{status}] ETag:[#{etag}]" }
 
             changeset_result = LaunchDarkly::Impl::DataSystem.fdv1_polling_payload_to_changeset(data)
             if changeset_result.success?
+              @etag = etag
               LaunchDarkly::Result.success(changeset_result.value, response_headers)
             else
               LaunchDarkly::Result.fail(changeset_result.error, changeset_result.exception, response_headers)
