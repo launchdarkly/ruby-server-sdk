@@ -811,6 +811,113 @@ module LaunchDarkly
           end
         end
 
+        describe "failed store apply" do
+          let(:types) { LaunchDarkly::Interfaces::DataSystem }
+
+          # The store cannot decode this flag, because rules must be an array.
+          def undecodable_change_set
+            change = types::Change.new(
+              action: types::ChangeType::PUT,
+              kind: types::ObjectKind::FLAG,
+              key: :bad,
+              version: 1,
+              object: { key: "bad", version: 1, rules: "x" }
+            )
+            types::ChangeSet.new(
+              intent_code: types::IntentCode::TRANSFER_FULL,
+              changes: [change],
+              selector: types::Selector.new(state: "p:1", version: 1)
+            )
+          end
+
+          it "moves to the next initializer when the store rejects a basis" do
+            bad_initializer = double("bad-initializer", name: "bad-initializer")
+            basis = types::Basis.new(change_set: undecodable_change_set, persist: false, environment_id: nil)
+            allow(bad_initializer).to receive(:fetch).and_return(
+              types::FetchResult.new(result: LaunchDarkly::Result.success(basis))
+            )
+            td = LaunchDarkly::Integrations::TestDataV2.data_source
+            td.update(td.flag("flagkey").on(true))
+
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .initializers([MockBuilder.new(bad_initializer), td.test_data_ds_builder])
+              .synchronizers(nil)
+              .build
+            fdv2 = FDv2.new(sdk_key, config, data_system_config)
+
+            begin
+              expect(fdv2.start.wait(2)).to be true
+              expect(fdv2.store.get(LaunchDarkly::Impl::DataStore::FEATURES, "flagkey")).not_to be_nil
+              expect(fdv2.data_source_status_provider.status.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::VALID)
+            ensure
+              fdv2.stop
+            end
+          end
+
+          it "does not report valid or signal readiness when the store rejects every basis" do
+            bad_initializer = double("bad-initializer", name: "bad-initializer")
+            basis = types::Basis.new(change_set: undecodable_change_set, persist: false, environment_id: nil)
+            allow(bad_initializer).to receive(:fetch).and_return(
+              types::FetchResult.new(result: LaunchDarkly::Result.success(basis))
+            )
+
+            # A pending synchronizer keeps the data system from declaring itself ready
+            # once the initializers are exhausted.
+            stopped = Concurrent::Event.new
+            synchronizer = double("pending-synchronizer", name: "pending-synchronizer")
+            allow(synchronizer).to receive(:sync) { stopped.wait }
+            allow(synchronizer).to receive(:stop) { stopped.set }
+
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .initializers([MockBuilder.new(bad_initializer)])
+              .synchronizers([MockBuilder.new(synchronizer)])
+              .build
+            fdv2 = FDv2.new(sdk_key, config, data_system_config)
+
+            begin
+              expect(fdv2.start.wait(0.5)).to be false
+              expect(fdv2.data_source_status_provider.status.state).not_to eq(LaunchDarkly::Interfaces::DataSource::Status::VALID)
+            ensure
+              fdv2.stop
+            end
+          end
+
+          it "records a store error and does not signal readiness when the store rejects a synchronizer update" do
+            stopped = Concurrent::Event.new
+            applied = Concurrent::Event.new
+            synchronizer = double("bad-synchronizer", name: "bad-synchronizer")
+            allow(synchronizer).to receive(:stop) { stopped.set }
+
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .initializers(nil)
+              .synchronizers([MockBuilder.new(synchronizer)])
+              .build
+            fdv2 = FDv2.new(sdk_key, config, data_system_config)
+            allow(synchronizer).to receive(:sync) do |_store, &block|
+              block.call(types::Update.new(
+                state: LaunchDarkly::Interfaces::DataSource::Status::VALID,
+                change_set: undecodable_change_set
+              ))
+              applied.set
+              stopped.wait
+            end
+
+            begin
+              ready_event = fdv2.start
+              expect(applied.wait(2)).to be true
+              # Let the data system consume the update before it checks the status.
+              sleep 0.2
+              status = fdv2.data_source_status_provider.status
+              # An interruption before the first valid update keeps the state at INITIALIZING.
+              expect(status.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INITIALIZING)
+              expect(status.last_error.kind).to eq(LaunchDarkly::Interfaces::DataSource::ErrorInfo::STORE_ERROR)
+              expect(ready_event.set?).to be false
+            ensure
+              fdv2.stop
+            end
+          end
+        end
+
         describe "data source status" do
           it "publishes the valid status before releasing ready waiters" do
             td = LaunchDarkly::Integrations::TestDataV2.data_source

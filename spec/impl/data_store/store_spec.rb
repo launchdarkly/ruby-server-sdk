@@ -289,6 +289,76 @@ module LaunchDarkly
             expect(received_changesets).not_to be_empty
             expect(received_changesets.first.changes.first.key).to eq(flag_key)
           end
+
+          def flag_change_set(intent_code, object)
+            change = LaunchDarkly::Interfaces::DataSystem::Change.new(
+              action: LaunchDarkly::Interfaces::DataSystem::ChangeType::PUT,
+              kind: LaunchDarkly::Interfaces::DataSystem::ObjectKind::FLAG,
+              key: flag_key,
+              version: 1,
+              object: object
+            )
+            LaunchDarkly::Interfaces::DataSystem::ChangeSet.new(
+              intent_code: intent_code,
+              changes: [change],
+              selector: LaunchDarkly::Interfaces::DataSystem::Selector.new(state: "p:1", version: 1)
+            )
+          end
+
+          # The in-memory store cannot decode this flag, because rules must be an array.
+          let(:undecodable_flag_data) { { key: flag_key.to_s, version: 1, rules: "x" } }
+
+          it "returns true when it applies a full data set" do
+            full = LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_FULL
+            expect(subject.apply(flag_change_set(full, flag_data), false)).to be true
+          end
+
+          it "returns true when it applies a delta" do
+            full = LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_FULL
+            changes = LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_CHANGES
+            subject.apply(flag_change_set(full, flag_data), false)
+
+            expect(subject.apply(flag_change_set(changes, flag_data.merge(version: 2)), false)).to be true
+          end
+
+          it "returns true for a changeset with no changes" do
+            change_set = LaunchDarkly::Interfaces::DataSystem::ChangeSetBuilder.no_changes
+            expect(subject.apply(change_set, false)).to be true
+          end
+
+          it "returns false and keeps its state when it cannot decode a full data set" do
+            received_changesets = []
+            listener = Object.new
+            listener.define_singleton_method(:update) { |change_set| received_changesets << change_set }
+            change_set_broadcaster.add_listener(listener)
+            full = LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_FULL
+
+            expect(subject.apply(flag_change_set(full, undecodable_flag_data), true)).to be false
+
+            sleep 0.1
+            expect(received_changesets).to be_empty
+            expect(subject.initialized?).to be false
+            expect(subject.selector.defined?).to be false
+          end
+
+          it "returns false when it cannot decode a delta" do
+            full = LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_FULL
+            changes = LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_CHANGES
+            subject.apply(flag_change_set(full, flag_data), false)
+
+            expect(subject.apply(flag_change_set(changes, undecodable_flag_data), false)).to be false
+            expect(subject.get_active_store.get(FEATURES, flag_key).version).to eq(1)
+          end
+
+          it "returns false when the persistent store raises" do
+            persistent_store = StubPersistentStore.new
+            allow(persistent_store).to receive(:init).and_raise(StandardError, "store is down")
+            store = Store.new(flag_change_broadcaster, change_set_broadcaster, logger)
+            store.with_persistence(persistent_store, true, nil)
+            full = LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_FULL
+
+            expect(store.apply(flag_change_set(full, flag_data), true)).to be false
+          end
         end
 
         describe "flag change notifications" do
