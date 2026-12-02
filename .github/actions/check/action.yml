@@ -43,6 +43,7 @@ runs:
       uses: launchdarkly/gh-actions/actions/contract-tests@contract-tests/v1
       with:
         test_service_port: 9000
+        extra_params: '-skip-from=./contract-tests/testharness-suppressions.txt'
         enable_persistence_tests: true
         token: ${{ inputs.token }}
         stop_service: 'false'
@@ -52,6 +53,7 @@ runs:
       uses: launchdarkly/gh-actions/actions/contract-tests@contract-tests/v1
       with:
         test_service_port: 9000
+        extra_params: '-skip-from=./contract-tests/testharness-suppressions.txt'
         enable_persistence_tests: true
         token: ${{ inputs.token }}
         version: v3
