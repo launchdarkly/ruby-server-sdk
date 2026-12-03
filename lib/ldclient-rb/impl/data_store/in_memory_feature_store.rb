@@ -59,8 +59,8 @@ module LaunchDarkly
         # Returns a copy of all items, including deleted items, for use in a forked child process.
         #
         # This method does not take the lock. A thread that held the write lock at fork time does not exist in the
-        # child, so the lock stays held and a locked read waits forever. Call this method only in a forked child,
-        # before any other thread uses the store.
+        # child, so the lock stays held and a locked read waits forever. Call this method only while the lock of the
+        # store that owns this memory store is held. All writes occur while that lock is held.
         #
         # @return [Hash<LaunchDarkly::Impl::DataStore::DataKind, Hash<Symbol, Object>>, nil] the items, or nil if the
         #   store is not initialized or a write was in progress at fork time

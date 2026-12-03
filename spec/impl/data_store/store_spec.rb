@@ -1147,6 +1147,78 @@ module LaunchDarkly
             expect(persistent_store.get(FEATURES, flag_key)[:version]).to eq(2)
           end
         end
+
+        describe "#seed" do
+          let(:selector) { LaunchDarkly::Interfaces::DataSystem::Selector.new(state: "p:parent:2", version: 2) }
+          let(:segment_flag_data) do
+            {
+              key: "segment_flag", version: 1, on: true, variations: [true, false], fallthrough: { variation: 1 },
+              rules: [{ id: "r", variation: 0, clauses: [{ attribute: "", op: "segmentMatch", values: ["seg"] }] }]
+            }
+          end
+          let(:segment) { { key: "seg", version: 1, included: ["a"] } }
+
+          def change_set(intent)
+            builder = LaunchDarkly::Interfaces::DataSystem::ChangeSetBuilder.new
+            builder.start(intent)
+            yield builder
+            builder.finish(selector)
+          end
+
+          def full_transfer
+            change_set(LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_FULL) do |builder|
+              builder.add_put(LaunchDarkly::Interfaces::DataSystem::ObjectKind::FLAG, flag_key, 1, flag_data)
+              builder.add_put(LaunchDarkly::Interfaces::DataSystem::ObjectKind::FLAG, :segment_flag, 1, segment_flag_data)
+              builder.add_put(LaunchDarkly::Interfaces::DataSystem::ObjectKind::SEGMENT, :seg, 1, segment)
+              builder.add_put(LaunchDarkly::Interfaces::DataSystem::ObjectKind::SEGMENT, :old_seg, 1, { key: "old_seg", version: 1 })
+            end
+          end
+
+          def new_store
+            Store.new(flag_change_broadcaster, change_set_broadcaster, logger)
+          end
+
+          it "accepts a snapshot that holds deleted flags and segments" do
+            subject.apply(full_transfer, false)
+            delta = change_set(LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_CHANGES) do |builder|
+              builder.add_delete(LaunchDarkly::Interfaces::DataSystem::ObjectKind::FLAG, flag_key, 2)
+              builder.add_delete(LaunchDarkly::Interfaces::DataSystem::ObjectKind::SEGMENT, :old_seg, 2)
+            end
+            subject.apply(delta, false)
+
+            child = new_store
+            expect(child.seed(subject.fork_snapshot)).to be true
+            expect(child.get(FEATURES, flag_key.to_s)).to be_nil
+            expect(child.get(FEATURES, "segment_flag")).not_to be_nil
+            expect(child.selector).to eq(selector)
+          end
+
+          it "sends a change event for a flag when a segment it uses changes after the seed" do
+            subject.apply(full_transfer, false)
+            child = new_store
+            child.seed(subject.fork_snapshot)
+            listener = CollectingFlagChangeListener.new
+            flag_change_broadcaster.add_listener(listener)
+
+            delta = change_set(LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_CHANGES) do |builder|
+              builder.add_put(LaunchDarkly::Interfaces::DataSystem::ObjectKind::SEGMENT, :seg, 2, segment.merge(version: 2, included: ["b"]))
+            end
+            child.apply(delta, false)
+
+            expect(listener.collect).to eq(["segment_flag"])
+          end
+
+          it "does not change the store when the dependency graph cannot be built" do
+            subject.apply(full_transfer, false)
+            snapshot = subject.fork_snapshot
+            allow(LaunchDarkly::Impl::DependencyTracker).to receive(:compute_dependencies_from).and_raise(StandardError, "boom")
+
+            child = new_store
+            expect(child.seed(snapshot)).to be false
+            expect(child.initialized?).to be false
+            expect(child.selector.defined?).to be false
+          end
+        end
       end
     end
   end

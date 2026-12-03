@@ -69,6 +69,8 @@ module LaunchDarkly
           @synchronizer_builders = (data_system_config.synchronizers || []).dup
           @fdv1_fallback_synchronizer_builder = data_system_config.fdv1_fallback_synchronizer
           @disabled = @config.offline?
+          # True after LaunchDarkly tells this data system to use FDv1. A child process must not reopen FDv2 sources.
+          @fdv1_directed = false
 
           # Diagnostic accumulator provided by client for streaming metrics
           @diagnostic_accumulator = nil
@@ -224,9 +226,17 @@ module LaunchDarkly
         # Call this method only in a forked child, before {#stop} and before any other thread uses this data system.
         # See {LaunchDarkly::Impl::DataStore::Store#fork_snapshot}.
         #
+        # The data system gives no snapshot after LaunchDarkly told it to use FDv1. A seeded child skips the
+        # initializers and opens the FDv2 synchronizers, which the directive told this process to stop using.
+        #
         # @return [LaunchDarkly::Impl::DataStore::Store::ForkSnapshot, nil]
         #
         def fork_snapshot
+          if @fdv1_directed
+            @logger.info { "[LDClient] The parent process uses FDv1, so the inherited flag data is not used" }
+            return nil
+          end
+
           @store.fork_snapshot
         end
 
@@ -342,7 +352,14 @@ module LaunchDarkly
             # the FDv1 Fallback Synchronizer (or transition to OFF if none
             # is configured) before entering the synchronizer phase. Seeded data
             # already has a selector, so the initializers do not run.
-            if !@seeded && run_initializers
+            if @seeded
+              # Seeded data is equivalent to data from a successful initializer.
+              @data_source_status_provider.update_status(
+                LaunchDarkly::Interfaces::DataSource::Status::VALID,
+                nil
+              )
+            elsif run_initializers
+              @fdv1_directed = true
               if @fdv1_fallback_synchronizer_builder
                 @logger.warn { "[LDClient] Falling back to FDv1 protocol" }
                 @synchronizer_builders = [@fdv1_fallback_synchronizer_builder]
@@ -493,6 +510,7 @@ module LaunchDarkly
 
                 case sync_result
                 when SyncResult::FDV1
+                  @fdv1_directed = true
                   if @fdv1_fallback_synchronizer_builder
                     @logger.warn { "[LDClient] Falling back to FDv1 protocol" }
                     @synchronizer_builders = [@fdv1_fallback_synchronizer_builder]
