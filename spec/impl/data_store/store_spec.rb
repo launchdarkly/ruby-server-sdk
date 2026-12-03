@@ -1230,6 +1230,51 @@ module LaunchDarkly
             expect(child.commit).to be_nil
             expect(persistent_store.init_called_count).to eq(1)
           end
+
+          context "with a writable persistent store" do
+            let(:persistent_store) { StubPersistentStore.new }
+
+            before do
+              subject.with_persistence(persistent_store, true, nil)
+            end
+
+            it "gives no snapshot after a full write to the persistent store fails" do
+              allow(persistent_store).to receive(:init).and_raise(StandardError, "store is down")
+              subject.apply(full_transfer, true)
+
+              expect(subject.selector).to eq(selector)
+              expect(subject.fork_snapshot).to be_nil
+            end
+
+            it "gives no snapshot after a write of a change to the persistent store fails" do
+              subject.apply(full_transfer, true)
+              allow(persistent_store).to receive(:upsert).and_raise(StandardError, "store is down")
+              delta = change_set(LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_CHANGES) do |builder|
+                builder.add_put(LaunchDarkly::Interfaces::DataSystem::ObjectKind::FLAG, flag_key, 2, flag_data.merge(version: 2))
+              end
+              subject.apply(delta, true)
+
+              expect(subject.fork_snapshot).to be_nil
+            end
+
+            it "gives a snapshot again after a commit writes all of the data" do
+              allow(persistent_store).to receive(:init).and_raise(StandardError, "store is down")
+              subject.apply(full_transfer, true)
+              allow(persistent_store).to receive(:init).and_call_original
+
+              expect(subject.commit).to be_nil
+              expect(subject.fork_snapshot).not_to be_nil
+            end
+
+            it "gives a snapshot again after a full transfer writes all of the data" do
+              allow(persistent_store).to receive(:init).and_raise(StandardError, "store is down")
+              subject.apply(full_transfer, true)
+              allow(persistent_store).to receive(:init).and_call_original
+
+              expect(subject.apply(full_transfer, true)).to be true
+              expect(subject.fork_snapshot).not_to be_nil
+            end
+          end
         end
       end
     end

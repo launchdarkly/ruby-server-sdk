@@ -69,7 +69,8 @@ module LaunchDarkly
           @synchronizer_builders = (data_system_config.synchronizers || []).dup
           @fdv1_fallback_synchronizer_builder = data_system_config.fdv1_fallback_synchronizer
           @disabled = @config.offline?
-          # True after LaunchDarkly tells this data system to use FDv1. A child process must not reopen FDv2 sources.
+          # True after LaunchDarkly tells this data system to use FDv1. Then the data system gives no snapshot to a
+          # child process, and the child starts as a new data system does.
           @fdv1_directed = false
 
           # Diagnostic accumulator provided by client for streaming metrics
@@ -120,8 +121,10 @@ module LaunchDarkly
           @environment_id = nil
           @environment_id_lock = Mutex.new
 
-          # The seed goes in after the persistent store, so that the memory store becomes the active store.
-          @seeded = !seed.nil? && !@disabled && @store.seed(seed)
+          # The seed goes in after the persistent store, so that the memory store becomes the active store. A seeded
+          # data system skips the initializers. Without a synchronizer, nothing would update the inherited data, so
+          # the data system ignores the seed and runs the initializers.
+          @seeded = !seed.nil? && !@disabled && !@synchronizer_builders.empty? && @store.seed(seed)
           if @seeded
             @logger.info { "[LDClient] Using the flag data inherited from the parent process" }
             record_environment_id(seed.environment_id)

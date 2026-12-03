@@ -81,6 +81,10 @@ module LaunchDarkly
           # at fork time.
           @updating = false
 
+          # True after a write to the persistent store failed, until a full write succeeds. The persistent store
+          # then does not have all of the data in memory. A child seeded with this data would not repair it.
+          @persistent_store_behind = false
+
           # Serializes writers: apply, commit, with_persistence, set_external_dependencies and
           # close. apply and commit hold it across the persistent store write, so changesets and
           # their writes happen in the order they arrive.
@@ -195,6 +199,11 @@ module LaunchDarkly
               return nil
             end
 
+            if @persistent_store_behind
+              @logger.warn { "[LDClient] The persistent store does not have all of the flag data; the inherited data is not used" }
+              return nil
+            end
+
             collections = @memory_store.fork_snapshot
             if collections.nil?
               if @memory_store.initialized?
@@ -255,6 +264,7 @@ module LaunchDarkly
                 all_data[kind] = @memory_store.all(kind)
               end
               @persistent_store.init(all_data)
+              @persistent_store_behind = false
             rescue => e
               return e
             end
@@ -367,7 +377,10 @@ module LaunchDarkly
           disable_persistent_cache
 
           # Persist to persistent store if configured and writable
-          @persistent_store.init(collections) if should_persist?
+          if should_persist?
+            track_persistent_write { @persistent_store.init(collections) }
+            @persistent_store_behind = false
+          end
 
           # Send change events if we had listeners
           if old_data
@@ -409,7 +422,7 @@ module LaunchDarkly
           if should_persist?
             collections.each do |kind, kind_data|
               kind_data.each do |_key, item|
-                @persistent_store.upsert(kind, item)
+                track_persistent_write { @persistent_store.upsert(kind, item) }
               end
             end
           end
@@ -448,6 +461,19 @@ module LaunchDarkly
           rescue => e
             @logger.warn { "[LDClient] Failed to disable persistent store cache: #{e.message}" }
           end
+        end
+
+        #
+        # Runs a write to the persistent store. If the write raises an error, the store records that the persistent
+        # store does not have all of the data in memory.
+        #
+        # @return [void]
+        #
+        private def track_persistent_write
+          yield
+        rescue
+          @persistent_store_behind = true
+          raise
         end
 
         #
