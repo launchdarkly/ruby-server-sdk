@@ -58,10 +58,17 @@ module LaunchDarkly
           end
         end
 
+        # An initializer that delivers its data together with the directive to use FDv1.
+        class FDv1DirectiveInitializer < TestDataInitializer
+          def fetch(selector_store)
+            Interfaces::DataSystem::FetchResult.new(result: super.result, fallback_to_fdv1: true)
+          end
+        end
+
         def build_config(initializer, synchronizer, data_store: nil)
           builder = LaunchDarkly::DataSystem::ConfigBuilder.new
             .initializers([initializer])
-            .synchronizers([synchronizer])
+          builder = builder.synchronizers([synchronizer]) if synchronizer
           builder = builder.data_store(data_store, :read_write) if data_store
           builder.build
         end
@@ -130,6 +137,41 @@ module LaunchDarkly
               expect(parent.fork_snapshot).to be_nil
             ensure
               lock.release_write_lock
+              parent.stop
+            end
+          end
+
+          it "returns nil after LaunchDarkly told the data system to use FDv1" do
+            initializer = FDv1DirectiveInitializer.new(flags: { flag: flag }, selector: parent_selector)
+            parent = start_parent(build_config(initializer, SelectorRecordingSynchronizer.new))
+            begin
+              # With no FDv1 synchronizer, the data system goes off and keeps the data and the selector.
+              expect(parent.data_source_status_provider.status.state).to eq(Interfaces::DataSource::Status::OFF)
+              expect(parent.instance_variable_get(:@store).selector).to eq(parent_selector)
+              expect(parent.fork_snapshot).to be_nil
+            ensure
+              parent.stop
+            end
+          end
+
+          it "waits for a change set that another thread is applying" do
+            initializer = CountingInitializer.new(flags: { flag: flag }, selector: parent_selector)
+            parent = start_parent(build_config(initializer, SelectorRecordingSynchronizer.new))
+            store_lock = parent.instance_variable_get(:@store).instance_variable_get(:@lock)
+            locked = Concurrent::Event.new
+            release = Concurrent::Event.new
+            # The thread holds the store lock, as Store#apply does while it changes the data and the selector.
+            holder = Thread.new { store_lock.synchronize { locked.set; release.wait } }
+            begin
+              locked.wait(1)
+              snapshotter = Thread.new { parent.fork_snapshot }
+              expect(snapshotter.join(0.2)).to be_nil
+
+              release.set
+              expect(snapshotter.value.selector).to eq(parent_selector)
+            ensure
+              release.set
+              holder.join
               parent.stop
             end
           end
@@ -203,13 +245,28 @@ module LaunchDarkly
             end
           end
 
-          it "stays initializing until the synchronizer reports valid data" do
+          it "reports valid data before the synchronizer delivers data" do
             synchronizer = SelectorRecordingSynchronizer.new
             child = FDv2.new(sdk_key, config, build_config(CountingInitializer.new, synchronizer), seed: parent_snapshot)
             child.start
             begin
               TestQueues.pop_within(synchronizer.selectors, 2)
-              expect(child.data_source_status_provider.status.state).to eq(Interfaces::DataSource::Status::INITIALIZING)
+              expect(child.data_source_status_provider.status.state).to eq(Interfaces::DataSource::Status::VALID)
+            ensure
+              child.stop
+            end
+          end
+
+          it "reports valid data when no synchronizer is configured" do
+            child = FDv2.new(sdk_key, config, build_config(CountingInitializer.new, nil), seed: parent_snapshot)
+            child.start
+            begin
+              # The main loop runs on its own thread, so the status can change after start returns.
+              deadline = Time.now + 2
+              until child.data_source_status_provider.status.state == Interfaces::DataSource::Status::VALID || Time.now > deadline
+                sleep 0.01
+              end
+              expect(child.data_source_status_provider.status.state).to eq(Interfaces::DataSource::Status::VALID)
             ensure
               child.stop
             end

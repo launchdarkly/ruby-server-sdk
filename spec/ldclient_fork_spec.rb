@@ -345,12 +345,18 @@ module LaunchDarkly
         begin
           reader, writer = IO.pipe
           pid = fork do
-            reader.close
-            client.postfork(0)
-            value = client.variation("flag", context, false)
-            writer.write("#{value},#{initializer.fetch_count.value}")
-            writer.close
-            exit!(0)
+            # exit! skips the at_exit hooks of RSpec and SimpleCov in the child.
+            begin
+              reader.close
+              client.postfork(0)
+              value = client.variation("flag", context, false)
+              writer.write("#{value},#{initializer.fetch_count.value}")
+            rescue Exception => e # rubocop:disable Lint/RescueException
+              writer.write("error: #{e.class}: #{e.message}")
+            ensure
+              writer.close
+              exit!(0)
+            end
           end
           writer.close
           output = reader.read

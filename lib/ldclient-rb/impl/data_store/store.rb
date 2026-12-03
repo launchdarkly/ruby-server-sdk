@@ -175,31 +175,35 @@ module LaunchDarkly
         #
         # Returns a copy of the data and the selector, for a forked child process to seed a new store with.
         #
-        # This method does not take the lock, and it does not lock the memory store. Threads do not survive a fork,
-        # so a lock that a thread held at fork time can stay held in the child. Call this method only in a forked
-        # child, before any other thread uses the store.
+        # The method takes the lock of this store, so the data and the selector are from the same changeset. In a
+        # forked child, Ruby releases a Mutex that a thread of the parent held at fork time. The memory store uses a
+        # different lock, which stays held in the child. Thus the method does not lock the memory store. All writes
+        # to the memory store occur while the lock of this store is held, so the memory store does not change during
+        # the copy.
         #
         # @return [ForkSnapshot, nil] the snapshot, or nil if the store has no selector, has no data in memory, or
         #   was being changed at fork time
         #
         def fork_snapshot
-          selector = @read_state.get.selector
-          return nil unless selector.defined?
+          @lock.synchronize do
+            selector = @read_state.get.selector
+            return nil unless selector.defined?
 
-          if @updating
-            @logger.warn { "[LDClient] Flag data was being updated when the process forked; the inherited data is not used" }
-            return nil
-          end
-
-          collections = @memory_store.fork_snapshot
-          if collections.nil?
-            if @memory_store.initialized?
+            if @updating
               @logger.warn { "[LDClient] Flag data was being updated when the process forked; the inherited data is not used" }
+              return nil
             end
-            return nil
-          end
 
-          ForkSnapshot.new(collections: collections, selector: selector, persist: @persist)
+            collections = @memory_store.fork_snapshot
+            if collections.nil?
+              if @memory_store.initialized?
+                @logger.warn { "[LDClient] Flag data was being updated when the process forked; the inherited data is not used" }
+              end
+              return nil
+            end
+
+            ForkSnapshot.new(collections: collections, selector: selector, persist: @persist)
+          end
         end
 
         #
@@ -209,13 +213,24 @@ module LaunchDarkly
         # events, and it does not write to the persistent store, because the parent process already did these.
         #
         # @param snapshot [ForkSnapshot] The snapshot from {#fork_snapshot}
-        # @return [Boolean] true if the memory store accepted the data
+        # @return [Boolean] true if the store took the data. If false, the store is not changed.
         #
         def seed(snapshot)
           @lock.synchronize do
-            return false unless @memory_store.set_basis(snapshot.collections)
+            # Build the dependency graph first. If it fails, the memory store is not changed.
+            begin
+              reset_dependency_tracker(snapshot.collections)
+            rescue => e
+              @dependency_tracker.reset
+              @logger.error { "[LDClient] Couldn't use the flag data inherited from the parent process: #{e.message}" }
+              return false
+            end
 
-            reset_dependency_tracker(snapshot.collections)
+            unless @memory_store.set_basis(snapshot.collections)
+              @dependency_tracker.reset
+              return false
+            end
+
             @persist = snapshot.persist
             update_read_state(active_store: @memory_store, selector: snapshot.selector)
             disable_persistent_cache

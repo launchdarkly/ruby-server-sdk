@@ -101,9 +101,12 @@ module LaunchDarkly
     # With the FDv2 data system, the new data system starts with the flag data and the selector that the child
     # inherits from the parent process. The client can evaluate flags with this data at once, so this method does not
     # wait for a connection. The initializers do not run, and the synchronizers ask LaunchDarkly only for the changes
-    # since the inherited selector. Thus each child process does not download the full data again. The child does
-    # not use the inherited data if it has no selector, or if a thread was changing it when the process forked. In
-    # these cases, the client starts as a new client does. Overrides are always loaded again.
+    # since the inherited selector. Thus each child process does not download the full data again. Overrides are
+    # always loaded again.
+    #
+    # The child does not use the inherited data if it has no selector, if a thread was changing it when the process
+    # forked, or if LaunchDarkly told the parent to use FDv1. In these cases, the client starts as a new client does,
+    # and this method waits up to wait_for_sec for initialization.
     #
     # With the FDv1 data system, this method is effectively equivalent to instantiating a new client.
     #

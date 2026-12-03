@@ -280,18 +280,39 @@ class ClientEntity
   # the child has none of their threads. Here they keep running in this process. The client does
   # not stop them, so this entity stops them when it closes.
   #
+  # Listeners of a parent process do not exist in a child, so this entity removes them. New listeners
+  # go on the flag tracker of the new data system.
+  #
   def postfork
+    @listeners.close_all
     @parent_components << [:@data_system, :@event_processor, :@big_segment_store_manager].map do |name|
       @client.instance_variable_get(name)
     end
     @client.postfork
+    @listeners = ListenerRegistry.new(@client.flag_tracker)
   end
 
   def close
     @listeners.close_all
     @client.close
-    @parent_components.flatten.each(&:stop)
+  ensure
+    @parent_components.flatten.compact.each { |component| stop_parent_component(component) }
     @log.info("Test ended")
+  end
+
+  #
+  # Stops a component from before postfork. The old and new big segment store managers share the
+  # big segment store, and the client already stopped it. Thus only the poll task of an old manager
+  # stops here.
+  #
+  private def stop_parent_component(component)
+    if component.is_a?(LaunchDarkly::Impl::BigSegmentStoreManager)
+      component.instance_variable_get(:@poll_worker)&.stop
+    else
+      component.stop
+    end
+  rescue => e
+    @log.warn("Couldn't stop a component from before postfork: #{e.message}")
   end
 
   #

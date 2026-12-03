@@ -65,6 +65,8 @@ module LaunchDarkly
                     else
                       from_item
                     end
+        # A decoded tombstone has no prerequisites, rules or clauses.
+        return Set.new if from_item.respond_to?(:deleted) && from_item.deleted
 
         if from_kind == DataStore::FEATURES && from_item.is_a?(LaunchDarkly::Impl::Model::FeatureFlag)
           prereq_keys = from_item.prerequisites.map { |prereq| {kind: from_kind, key: prereq.key} }
