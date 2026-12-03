@@ -114,7 +114,7 @@ module LaunchDarkly
         #
         # @param change_set [LaunchDarkly::Interfaces::DataSystem::ChangeSet] The changeset to apply
         # @param persist [Boolean] Whether the changes should be persisted to the persistent store
-        # @return [void]
+        # @return [Boolean] true if the store applied the changeset, false if it failed
         #
         def apply(change_set, persist)
           collections = changes_to_store_data(change_set.changes)
@@ -123,18 +123,20 @@ module LaunchDarkly
             begin
               case change_set.intent_code
               when LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_FULL
-                set_basis(collections, change_set.selector, persist)
+                return false unless set_basis(collections, change_set.selector, persist)
               when LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_CHANGES
-                apply_delta(collections, change_set.selector, persist)
+                return false unless apply_delta(collections, change_set.selector, persist)
               when LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_NONE
                 # No-op, no changes to apply
-                return
+                return true
               end
 
               # Notify changeset listeners
               @change_set_broadcaster.broadcast(change_set)
+              true
             rescue => e
               @logger.error { "[LDClient] Couldn't apply changeset: #{e.message}" }
+              false
             end
           end
         end
@@ -239,7 +241,7 @@ module LaunchDarkly
         # @param collections [Hash{Object => Hash{Symbol => Hash}}] Hash of data kinds to collections of items
         # @param selector [LaunchDarkly::Interfaces::DataSystem::Selector, nil] The selector
         # @param persist [Boolean] Whether to persist the data
-        # @return [void]
+        # @return [Boolean] true if the memory store accepted the data
         #
         private def set_basis(collections, selector, persist)
           # Take snapshot for change detection if we have flag listeners
@@ -252,7 +254,7 @@ module LaunchDarkly
           end
 
           ok = @memory_store.set_basis(collections)
-          return unless ok
+          return false unless ok
 
           # Update dependency tracker
           reset_dependency_tracker(collections)
@@ -278,6 +280,8 @@ module LaunchDarkly
             affected_items = compute_changed_items_for_full_data_set(old_data, collections)
             send_change_events(affected_items)
           end
+
+          true
         end
 
         #
@@ -286,11 +290,11 @@ module LaunchDarkly
         # @param collections [Hash{Object => Hash{Symbol => Hash}}] Hash of data kinds to collections with updates
         # @param selector [LaunchDarkly::Interfaces::DataSystem::Selector, nil] The selector
         # @param persist [Boolean] Whether to persist the changes
-        # @return [void]
+        # @return [Boolean] true if the memory store accepted the changes
         #
         private def apply_delta(collections, selector, persist)
           ok = @memory_store.apply_delta(collections)
-          return unless ok
+          return false unless ok
 
           has_listeners = @flag_change_broadcaster.has_listeners?
           affected_items = Set.new
@@ -318,6 +322,8 @@ module LaunchDarkly
 
           # Send change events
           send_change_events(affected_items) unless affected_items.empty?
+
+          true
         end
 
         #
