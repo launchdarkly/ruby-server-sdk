@@ -31,9 +31,10 @@ module LaunchDarkly
         # The data and selector that a forked child process takes from the store it inherits.
         #
         # collections holds the items of each data kind, keyed by item key. selector identifies the data. persist
-        # tells if the data may be written to a persistent store.
+        # tells if the data may be written to a persistent store. environment_id is the environment ID that the data
+        # system of the parent process received from LaunchDarkly, or nil. The store does not set it.
         #
-        ForkSnapshot = Struct.new(:collections, :selector, :persist, keyword_init: true)
+        ForkSnapshot = Struct.new(:collections, :selector, :persist, :environment_id, keyword_init: true)
 
         #
         # Initialize a new Store.

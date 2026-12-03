@@ -336,6 +336,25 @@ module LaunchDarkly
       end
     end
 
+    it "starts in full when the inherited data cannot be copied" do
+      initializer = ForkCountingInitializer.new(flags: { flag: flag }, selector: parent_selector)
+      client = LDClient.new(sdk_key, fdv2_config(initializer, HangingSynchronizer.new), 5)
+      parent_data_system = client.instance_variable_get(:@data_system)
+      begin
+        allow(parent_data_system).to receive(:fork_snapshot).and_raise(StandardError, "boom")
+
+        pretend_forked
+        client.postfork(5)
+
+        expect(client.instance_variable_get(:@data_system)).not_to be(parent_data_system)
+        expect(initializer.fetch_count.value).to eq(2)
+        expect(client.variation("flag", context, false)).to be true
+      ensure
+        parent_data_system.stop
+        client.close
+      end
+    end
+
     context "with a real fork" do
       it "evaluates with the inherited data in the child" do
         skip "fork is not supported on this platform" unless RUBY_ENGINE != "jruby" && Process.respond_to?(:fork)

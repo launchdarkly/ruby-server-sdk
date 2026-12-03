@@ -1218,6 +1218,18 @@ module LaunchDarkly
             expect(child.initialized?).to be false
             expect(child.selector.defined?).to be false
           end
+
+          it "takes the persist value of the snapshot, so a commit writes the seeded data" do
+            subject.apply(full_transfer, true)
+            persistent_store = StubPersistentStore.new
+            child = new_store
+            child.with_persistence(persistent_store, true, nil)
+            expect(child.seed(subject.fork_snapshot)).to be true
+            expect(persistent_store.init_called_count).to eq(0)
+
+            expect(child.commit).to be_nil
+            expect(persistent_store.init_called_count).to eq(1)
+          end
         end
       end
     end

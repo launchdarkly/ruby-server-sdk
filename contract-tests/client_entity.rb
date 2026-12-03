@@ -293,8 +293,11 @@ class ClientEntity
   end
 
   def close
-    @listeners.close_all
-    @client.close
+    begin
+      @listeners.close_all
+    ensure
+      @client.close
+    end
   ensure
     @parent_components.flatten.compact.each { |component| stop_parent_component(component) }
     @log.info("Test ended")

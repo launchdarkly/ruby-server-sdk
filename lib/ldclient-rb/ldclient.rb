@@ -122,9 +122,11 @@ module LaunchDarkly
     #
     def postfork(wait_for_sec = 5)
       # Do not stop the inherited data system. Its threads do not exist in this process.
-      seed = @data_system.fork_snapshot if @data_system.is_a?(Impl::DataSystem::FDv2)
-      if seed
-        @config.logger.info { "[LDClient] Using the flag data inherited from the parent process" }
+      seed = nil
+      begin
+        seed = @data_system.fork_snapshot if @data_system.is_a?(Impl::DataSystem::FDv2)
+      rescue => e
+        @config.logger.error { "[LDClient] Couldn't copy the flag data inherited from the parent process: #{e.message}" }
       end
 
       @data_system = nil

@@ -117,11 +117,15 @@ module LaunchDarkly
             @store.with_persistence(wrapper, writable, @data_store_status_provider)
           end
 
-          # The seed goes in after the persistent store, so that the memory store becomes the active store.
-          @seeded = !seed.nil? && !@disabled && @store.seed(seed)
-
           @environment_id = nil
           @environment_id_lock = Mutex.new
+
+          # The seed goes in after the persistent store, so that the memory store becomes the active store.
+          @seeded = !seed.nil? && !@disabled && @store.seed(seed)
+          if @seeded
+            @logger.info { "[LDClient] Using the flag data inherited from the parent process" }
+            record_environment_id(seed.environment_id)
+          end
 
           # Threading
           @stop_event = Concurrent::Event.new
@@ -172,8 +176,13 @@ module LaunchDarkly
           # its overrides in place before the client begins evaluating.
           start_override_source if @override_source
 
-          # Seeded data has a selector, so the client can evaluate with it at once.
-          @ready_event.set if @seeded
+          # Seeded data has a selector, so the client can evaluate with it at once. Seeded data is equivalent to
+          # data from a successful initializer. The status is VALID before the main thread starts, so status
+          # listeners do not see INITIALIZING after the client is initialized.
+          if @seeded
+            @data_source_status_provider.update_status(LaunchDarkly::Interfaces::DataSource::Status::VALID, nil)
+            @ready_event.set
+          end
 
           # Start the main coordination thread
           main_thread = Thread.new { run_main_loop }
@@ -237,7 +246,9 @@ module LaunchDarkly
             return nil
           end
 
-          @store.fork_snapshot
+          snapshot = @store.fork_snapshot
+          snapshot.environment_id = @environment_id_lock.synchronize { @environment_id } if snapshot
+          snapshot
         end
 
         # (see DataSystem#set_diagnostic_accumulator)
@@ -353,13 +364,8 @@ module LaunchDarkly
             # is configured) before entering the synchronizer phase. Seeded data
             # already has a selector, so the initializers do not run.
             if @seeded
-              # Seeded data is equivalent to data from a successful initializer.
-              @data_source_status_provider.update_status(
-                LaunchDarkly::Interfaces::DataSource::Status::VALID,
-                nil
-              )
+              # The status is already VALID. See #start.
             elsif run_initializers
-              @fdv1_directed = true
               if @fdv1_fallback_synchronizer_builder
                 @logger.warn { "[LDClient] Falling back to FDv1 protocol" }
                 @synchronizer_builders = [@fdv1_fallback_synchronizer_builder]
@@ -406,6 +412,9 @@ module LaunchDarkly
 
               fetch_result = initializer.fetch(@store)
               fallback = fetch_result.fallback_to_fdv1
+              # Record the directive before the store takes the payload. A process that forks after the store
+              # changes must not seed a child that opens FDv2 sources.
+              @fdv1_directed = true if fallback
               basis_result = fetch_result.result
 
               if basis_result.success?
@@ -510,7 +519,6 @@ module LaunchDarkly
 
                 case sync_result
                 when SyncResult::FDV1
-                  @fdv1_directed = true
                   if @fdv1_fallback_synchronizer_builder
                     @logger.warn { "[LDClient] Falling back to FDv1 protocol" }
                     @synchronizer_builders = [@fdv1_fallback_synchronizer_builder]
@@ -610,6 +618,10 @@ module LaunchDarkly
 
               @logger.info { "[LDClient] Synchronizer #{synchronizer.name} update: #{update.state}" }
               return SyncResult::FALLBACK if @stop_event.set?
+
+              # Record the directive before the store takes the payload. A process that forks after the store
+              # changes must not seed a child that opens FDv2 sources.
+              @fdv1_directed = true if update.fallback_to_fdv1
 
               # Handle the update
               if update.change_set.nil? || @store.apply(update.change_set, true)
