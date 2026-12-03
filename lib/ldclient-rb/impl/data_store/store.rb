@@ -81,6 +81,10 @@ module LaunchDarkly
           # at fork time.
           @updating = false
 
+          # True after a write to the persistent store failed, until a full write succeeds. The persistent store
+          # then does not have all of the data in memory. A child seeded with this data would not repair it.
+          @persistent_store_behind = false
+
           # Serializes writers: apply, commit, with_persistence, set_external_dependencies and
           # close. apply and commit hold it across the persistent store write, so changesets and
           # their writes happen in the order they arrive.
@@ -195,6 +199,11 @@ module LaunchDarkly
               return nil
             end
 
+            if @persistent_store_behind
+              @logger.warn { "[LDClient] The persistent store does not have all of the flag data; the inherited data is not used" }
+              return nil
+            end
+
             collections = @memory_store.fork_snapshot
             if collections.nil?
               if @memory_store.initialized?
@@ -257,6 +266,7 @@ module LaunchDarkly
                 all_data[kind] = @memory_store.all_including_deleted(kind)
               end
               @persistent_store.init(all_data)
+              @persistent_store_behind = false
             rescue => e
               return e
             end
@@ -373,6 +383,7 @@ module LaunchDarkly
           if should_persist?
             begin
               @persistent_store.init(collections)
+              @persistent_store_behind = false
             rescue => e
               log_persistent_write_failure(e)
             end
@@ -471,10 +482,15 @@ module LaunchDarkly
         # unavailable. When the store is available again, the outage recovery writes the memory
         # store to it.
         #
+        # The store also records that the persistent store does not have all of the data in memory.
+        # A forked child process then does not use the inherited data, because the child does not
+        # write the data to the persistent store again.
+        #
         # @param error [Exception] the error from the persistent store
         # @return [void]
         #
         private def log_persistent_write_failure(error)
+          @persistent_store_behind = true
           @logger.error { "[LDClient] Failed to write to the persistent store: #{error.message}" }
         end
 

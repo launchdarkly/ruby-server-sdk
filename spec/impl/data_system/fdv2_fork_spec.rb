@@ -222,6 +222,28 @@ module LaunchDarkly
             end
           end
 
+          it "returns nil as soon as the store has a synchronizer update that carries the directive to use FDv1" do
+            initializer = CountingInitializer.new(flags: { flag: flag }, selector: parent_selector)
+            sync_selector = Interfaces::DataSystem::Selector.new(state: "p:parent:8", version: 8)
+            synchronizer = OneUpdateSynchronizer.new(sync_selector, fallback_to_fdv1: true)
+            parent = FDv2.new(sdk_key, config, build_config(initializer, synchronizer))
+            store = parent.instance_variable_get(:@store)
+            snapshots = Queue.new
+            # The snapshot occurs right after the store takes the update, before the synchronizer loop acts on the
+            # directive. The store already has the selector of the initializer at that time.
+            allow(store).to receive(:apply).and_wrap_original do |original, change_set, *rest|
+              original.call(change_set, *rest).tap do
+                snapshots << parent.fork_snapshot if change_set.selector == sync_selector
+              end
+            end
+            parent.start
+            begin
+              expect(TestQueues.pop_within(snapshots, 2)).to be_nil
+            ensure
+              parent.stop
+            end
+          end
+
           it "returns nil as soon as the store has the payload that carries the directive to use FDv1" do
             initializer = FDv1DirectiveInitializer.new(flags: { flag: flag }, selector: parent_selector)
             parent = FDv2.new(sdk_key, config, build_config(initializer, SelectorRecordingSynchronizer.new))
@@ -355,16 +377,15 @@ module LaunchDarkly
             end
           end
 
-          it "reports valid data when no synchronizer is configured" do
-            child = FDv2.new(sdk_key, config, build_config(CountingInitializer.new, nil), seed: parent_snapshot)
-            child.start
+          it "ignores the seed and runs the initializers when no synchronizer is configured" do
+            # Without a synchronizer, nothing would update the inherited data.
+            initializer = CountingInitializer.new(flags: { flag: flag.merge(version: 4) }, selector: parent_selector)
+            child = FDv2.new(sdk_key, config, build_config(initializer, nil), seed: parent_snapshot)
+            expect(child.store.initialized?).to be false
             begin
-              # The main loop runs on its own thread, so the status can change after start returns.
-              deadline = Time.now + 2
-              until child.data_source_status_provider.status.state == Interfaces::DataSource::Status::VALID || Time.now > deadline
-                sleep 0.01
-              end
-              expect(child.data_source_status_provider.status.state).to eq(Interfaces::DataSource::Status::VALID)
+              expect(child.start.wait(2)).to be true
+              expect(initializer.fetch_count.value).to eq(1)
+              expect(child.store.get(DataStore::FEATURES, "flag").version).to eq(4)
             ensure
               child.stop
             end

@@ -105,8 +105,9 @@ module LaunchDarkly
     # always loaded again.
     #
     # The child does not use the inherited data if it has no selector, if a thread was changing it when the process
-    # forked, or if LaunchDarkly told the parent to use FDv1. In these cases, the client starts as a new client does,
-    # and this method waits up to wait_for_sec for initialization.
+    # forked, if a write to the persistent store failed, if no synchronizer is configured, or if LaunchDarkly told
+    # the parent to use FDv1. In these cases, the client starts as a new client does, and this method waits up to
+    # wait_for_sec for initialization.
     #
     # With the FDv1 data system, this method is effectively equivalent to instantiating a new client.
     #
