@@ -37,6 +37,7 @@ get '/' do
       'migrations',
       'event-gzip',
       'optional-event-gzip',
+      'diagnostic-events',
       'event-sampling',
       'context-comparison',
       'polling-gzip',
@@ -53,6 +54,9 @@ get '/' do
       'flag-change-listeners',
       'flag-value-change-listeners',
       'fdv1-fallback',
+      'wrapper',
+      'service-endpoints',
+      'tls:verify-peer',
     ],
   }.to_json
 end
