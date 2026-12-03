@@ -28,6 +28,14 @@ module LaunchDarkly
         private_constant :ReadState
 
         #
+        # The data and selector that a forked child process takes from the store it inherits.
+        #
+        # collections holds the items of each data kind, keyed by item key. selector identifies the data. persist
+        # tells if the data may be written to a persistent store.
+        #
+        ForkSnapshot = Struct.new(:collections, :selector, :persist, keyword_init: true)
+
+        #
         # Initialize a new Store.
         #
         # @param flag_change_broadcaster [LaunchDarkly::Impl::Broadcaster] Broadcaster for flag change events
@@ -67,6 +75,10 @@ module LaunchDarkly
               status_provider: nil
             ).freeze
           )
+
+          # True while apply changes the data. A forked child uses this to find data that a thread was changing
+          # at fork time.
+          @updating = false
 
           # Serializes writers: apply, commit, with_persistence, set_external_dependencies and
           # close. apply and commit hold it across the persistent store write, so changesets and
@@ -136,6 +148,7 @@ module LaunchDarkly
           collections = changes_to_store_data(change_set.changes)
 
           @lock.synchronize do
+            @updating = true
             begin
               case change_set.intent_code
               when LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_FULL
@@ -153,7 +166,60 @@ module LaunchDarkly
             rescue => e
               @logger.error { "[LDClient] Couldn't apply changeset: #{e.message}" }
               false
+            ensure
+              @updating = false
             end
+          end
+        end
+
+        #
+        # Returns a copy of the data and the selector, for a forked child process to seed a new store with.
+        #
+        # This method does not take the lock, and it does not lock the memory store. Threads do not survive a fork,
+        # so a lock that a thread held at fork time can stay held in the child. Call this method only in a forked
+        # child, before any other thread uses the store.
+        #
+        # @return [ForkSnapshot, nil] the snapshot, or nil if the store has no selector, has no data in memory, or
+        #   was being changed at fork time
+        #
+        def fork_snapshot
+          selector = @read_state.get.selector
+          return nil unless selector.defined?
+
+          if @updating
+            @logger.warn { "[LDClient] Flag data was being updated when the process forked; the inherited data is not used" }
+            return nil
+          end
+
+          collections = @memory_store.fork_snapshot
+          if collections.nil?
+            if @memory_store.initialized?
+              @logger.warn { "[LDClient] Flag data was being updated when the process forked; the inherited data is not used" }
+            end
+            return nil
+          end
+
+          ForkSnapshot.new(collections: collections, selector: selector, persist: @persist)
+        end
+
+        #
+        # Seeds an empty store with a snapshot from the store of a parent process.
+        #
+        # The store makes the memory store active and takes the selector of the snapshot. It does not send change
+        # events, and it does not write to the persistent store, because the parent process already did these.
+        #
+        # @param snapshot [ForkSnapshot] The snapshot from {#fork_snapshot}
+        # @return [Boolean] true if the memory store accepted the data
+        #
+        def seed(snapshot)
+          @lock.synchronize do
+            return false unless @memory_store.set_basis(snapshot.collections)
+
+            reset_dependency_tracker(snapshot.collections)
+            @persist = snapshot.persist
+            update_read_state(active_store: @memory_store, selector: snapshot.selector)
+            disable_persistent_cache
+            true
           end
         end
 

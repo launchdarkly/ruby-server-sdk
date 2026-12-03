@@ -51,7 +51,10 @@ module LaunchDarkly
         # @param sdk_key [String] The SDK key
         # @param config [LaunchDarkly::Config] Configuration for initializers and synchronizers
         # @param data_system_config [LaunchDarkly::DataSystemConfig] FDv2 data system configuration
-        def initialize(sdk_key, config, data_system_config)
+        # @param seed [LaunchDarkly::Impl::DataStore::Store::ForkSnapshot, nil] Data and selector from the data system
+        #   of a parent process, from {#fork_snapshot}. When present, the store starts with this data, the
+        #   initializers do not run, and the synchronizers resume from its selector.
+        def initialize(sdk_key, config, data_system_config, seed: nil)
           @sdk_key = sdk_key
           @config = config
           @data_system_config = data_system_config
@@ -61,7 +64,9 @@ module LaunchDarkly
             @logger.warn { "[LDClient] Payload filtering is not supported with the FDv2 data system; the configured payload filter has no effect on FDv2 requests" }
           end
 
-          @synchronizer_builders = data_system_config.synchronizers || []
+          # The synchronizer loop removes builders from this list. A copy keeps the configuration intact, so a data
+          # system that postfork builds from the same configuration gets every synchronizer.
+          @synchronizer_builders = (data_system_config.synchronizers || []).dup
           @fdv1_fallback_synchronizer_builder = data_system_config.fdv1_fallback_synchronizer
           @disabled = @config.offline?
 
@@ -109,6 +114,9 @@ module LaunchDarkly
             )
             @store.with_persistence(wrapper, writable, @data_store_status_provider)
           end
+
+          # The seed goes in after the persistent store, so that the memory store becomes the active store.
+          @seeded = !seed.nil? && !@disabled && @store.seed(seed)
 
           @environment_id = nil
           @environment_id_lock = Mutex.new
@@ -162,6 +170,9 @@ module LaunchDarkly
           # its overrides in place before the client begins evaluating.
           start_override_source if @override_source
 
+          # Seeded data has a selector, so the client can evaluate with it at once.
+          @ready_event.set if @seeded
+
           # Start the main coordination thread
           main_thread = Thread.new { run_main_loop }
           main_thread.name = "FDv2-main"
@@ -205,6 +216,18 @@ module LaunchDarkly
 
           # Shutdown the shared executor
           @shared_executor.shutdown
+        end
+
+        #
+        # Returns a copy of the data and the selector, for the data system of a forked child process.
+        #
+        # Call this method only in a forked child, before {#stop} and before any other thread uses this data system.
+        # See {LaunchDarkly::Impl::DataStore::Store#fork_snapshot}.
+        #
+        # @return [LaunchDarkly::Impl::DataStore::Store::ForkSnapshot, nil]
+        #
+        def fork_snapshot
+          @store.fork_snapshot
         end
 
         # (see DataSystem#set_diagnostic_accumulator)
@@ -317,8 +340,9 @@ module LaunchDarkly
             # Run initializers first. If an initializer signals the
             # server-directed FDv1 Fallback Directive, switch terminally to
             # the FDv1 Fallback Synchronizer (or transition to OFF if none
-            # is configured) before entering the synchronizer phase.
-            if run_initializers
+            # is configured) before entering the synchronizer phase. Seeded data
+            # already has a selector, so the initializers do not run.
+            if !@seeded && run_initializers
               if @fdv1_fallback_synchronizer_builder
                 @logger.warn { "[LDClient] Falling back to FDv1 protocol" }
                 @synchronizer_builders = [@fdv1_fallback_synchronizer_builder]
