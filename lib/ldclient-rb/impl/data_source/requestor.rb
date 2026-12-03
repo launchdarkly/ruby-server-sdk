@@ -49,9 +49,13 @@ module LaunchDarkly
         # @return [Array(Hash, HTTP::Headers)]
         #
         def request_all_data_with_headers
-          body, headers = make_request("/sdk/latest-all")
+          body, headers, commit_cache = make_request("/sdk/latest-all")
           all_data = JSON.parse(body, symbolize_names: true)
-          [Impl::Model.make_all_store_data(all_data, @config.logger), headers]
+          store_data = Impl::Model.make_all_store_data(all_data, @config.logger)
+          # Cache the response only after the SDK accepts it. If the SDK cached a rejected
+          # response, the next poll would get a 304 and serve the rejected response again.
+          commit_cache.call
+          [store_data, headers]
         end
 
         def stop
@@ -63,6 +67,10 @@ module LaunchDarkly
 
         private
 
+        #
+        # @return [Array(String, HTTP::Headers, Proc)] the body, the response headers, and a
+        #   proc that writes the response to the cache
+        #
         def make_request(path)
           uri = URI(
             Util.add_payload_filter_key(@http_config.base_uri + path, @config)
@@ -79,6 +87,7 @@ module LaunchDarkly
           # must fully read body for persistent connections
           body = response.to_s
           @config.logger.debug { "[LDClient] Got response from uri: #{uri}\n\tstatus code: #{status}\n\theaders: #{response.headers.to_h}\n\tbody: #{body}" }
+          commit_cache = -> {}
           if status == 304 && !cached.nil?
             body = cached.body
           else
@@ -88,9 +97,9 @@ module LaunchDarkly
             end
             body = fix_encoding(body, response.headers["content-type"])
             etag = response.headers["etag"]
-            @cache.write(uri, CacheEntry.new(etag, body)) unless etag.nil?
+            commit_cache = -> { @cache.write(uri, CacheEntry.new(etag, body)) } unless etag.nil?
           end
-          [body, response.headers]
+          [body, response.headers, commit_cache]
         end
 
         def fix_encoding(body, content_type)
