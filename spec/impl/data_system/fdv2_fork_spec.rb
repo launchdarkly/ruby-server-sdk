@@ -65,6 +65,56 @@ module LaunchDarkly
           end
         end
 
+        # A synchronizer that delivers one valid update. The update carries the directive to use FDv1 when
+        # fallback_to_fdv1 is true. Then it delivers nothing until stopped.
+        class OneUpdateSynchronizer
+          include Interfaces::DataSystem::Synchronizer
+
+          def initialize(selector, fallback_to_fdv1: false)
+            @selector = selector
+            @fallback_to_fdv1 = fallback_to_fdv1
+            @stop_event = Concurrent::Event.new
+          end
+
+          def build(_sdk_key, _config)
+            @stop_event.reset
+            self
+          end
+
+          def name
+            "OneUpdateSynchronizer"
+          end
+
+          def sync(_selector_store)
+            builder = Interfaces::DataSystem::ChangeSetBuilder.new
+            builder.start(Interfaces::DataSystem::IntentCode::TRANSFER_NONE)
+            yield Interfaces::DataSystem::Update.new(
+              state: Interfaces::DataSource::Status::VALID,
+              change_set: builder.finish(@selector),
+              fallback_to_fdv1: @fallback_to_fdv1,
+              environment_id: "env-from-sync"
+            )
+            @stop_event.wait
+          end
+
+          def stop
+            @stop_event.set
+          end
+        end
+
+        # A status listener that records the state of each status it gets.
+        class StatusStateRecorder
+          attr_reader :states
+
+          def initialize
+            @states = []
+          end
+
+          def update(status)
+            @states << status.state
+          end
+        end
+
         def build_config(initializer, synchronizer, data_store: nil)
           builder = LaunchDarkly::DataSystem::ConfigBuilder.new
             .initializers([initializer])
@@ -149,6 +199,54 @@ module LaunchDarkly
               expect(parent.data_source_status_provider.status.state).to eq(Interfaces::DataSource::Status::OFF)
               expect(parent.instance_variable_get(:@store).selector).to eq(parent_selector)
               expect(parent.fork_snapshot).to be_nil
+            ensure
+              parent.stop
+            end
+          end
+
+          it "returns nil after a synchronizer delivered the directive to use FDv1" do
+            initializer = CountingInitializer.new(flags: { flag: flag }, selector: parent_selector)
+            synchronizer = OneUpdateSynchronizer.new(Interfaces::DataSystem::Selector.new(state: "p:parent:8", version: 8), fallback_to_fdv1: true)
+            parent = start_parent(build_config(initializer, synchronizer))
+            begin
+              # With no FDv1 synchronizer, the data system goes off after the directive.
+              deadline = Time.now + 2
+              until parent.data_source_status_provider.status.state == Interfaces::DataSource::Status::OFF || Time.now > deadline
+                sleep 0.01
+              end
+              expect(parent.data_source_status_provider.status.state).to eq(Interfaces::DataSource::Status::OFF)
+              expect(parent.instance_variable_get(:@store).selector.defined?).to be true
+              expect(parent.fork_snapshot).to be_nil
+            ensure
+              parent.stop
+            end
+          end
+
+          it "returns nil as soon as the store has the payload that carries the directive to use FDv1" do
+            initializer = FDv1DirectiveInitializer.new(flags: { flag: flag }, selector: parent_selector)
+            parent = FDv2.new(sdk_key, config, build_config(initializer, SelectorRecordingSynchronizer.new))
+            store = parent.instance_variable_get(:@store)
+            snapshots = Queue.new
+            # The snapshot occurs right after the store takes the payload, before the main loop acts on the directive.
+            allow(store).to receive(:apply).and_wrap_original do |original, *args|
+              original.call(*args).tap { snapshots << parent.fork_snapshot }
+            end
+            parent.start
+            begin
+              expect(TestQueues.pop_within(snapshots, 2)).to be_nil
+            ensure
+              parent.stop
+            end
+          end
+
+          it "includes the environment ID of the data system" do
+            initializer = CountingInitializer.new(flags: { flag: flag }, selector: parent_selector)
+            synchronizer = OneUpdateSynchronizer.new(parent_selector)
+            parent = start_parent(build_config(initializer, synchronizer))
+            begin
+              deadline = Time.now + 2
+              sleep 0.01 until parent.environment_id || Time.now > deadline
+              expect(parent.fork_snapshot.environment_id).to eq("env-from-sync")
             ensure
               parent.stop
             end
@@ -267,6 +365,30 @@ module LaunchDarkly
                 sleep 0.01
               end
               expect(child.data_source_status_provider.status.state).to eq(Interfaces::DataSource::Status::VALID)
+            ensure
+              child.stop
+            end
+          end
+
+          it "takes the environment ID of the parent" do
+            snapshot = parent_snapshot
+            snapshot.environment_id = "env-parent"
+            child = FDv2.new(sdk_key, config, build_config(CountingInitializer.new, SelectorRecordingSynchronizer.new), seed: snapshot)
+
+            expect(child.environment_id).to eq("env-parent")
+          end
+
+          it "reports only the valid status to status listeners" do
+            listener = StatusStateRecorder.new
+            synchronizer = SelectorRecordingSynchronizer.new
+            child = FDv2.new(sdk_key, config, build_config(CountingInitializer.new, synchronizer), seed: parent_snapshot)
+            child.data_source_status_provider.add_listener(listener)
+            child.start
+            begin
+              expect(child.data_source_status_provider.status.state).to eq(Interfaces::DataSource::Status::VALID)
+              TestQueues.pop_within(synchronizer.selectors, 2)
+              sleep 0.1
+              expect(listener.states).to eq([Interfaces::DataSource::Status::VALID])
             ensure
               child.stop
             end
