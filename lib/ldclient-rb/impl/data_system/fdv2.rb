@@ -366,16 +366,21 @@ module LaunchDarkly
 
               if basis_result.success?
                 basis = basis_result.value
-                @logger.info { "[LDClient] Initialized via #{initializer.name}" }
-                record_environment_id(basis.environment_id)
 
                 # Apply the basis to the store regardless of whether fallback was signalled.
                 # If the server returned a valid payload alongside the directive we still want
                 # evaluations to serve that data while the FDv1 synchronizer spins up.
-                @store.apply(basis.change_set, basis.persist)
+                applied = @store.apply(basis.change_set, basis.persist)
+                if applied
+                  @logger.info { "[LDClient] Initialized via #{initializer.name}" }
+                  record_environment_id(basis.environment_id)
+                else
+                  # The store rejected the data. Try the next initializer.
+                  @logger.warn { "[LDClient] Initializer #{initializer.name} returned data that the store could not apply" }
+                end
 
                 # Set ready event if and only if a selector is defined for the changeset.
-                if basis.change_set.selector && basis.change_set.selector.defined?
+                if applied && basis.change_set.selector && basis.change_set.selector.defined?
                   @data_source_status_provider.update_status(
                     LaunchDarkly::Interfaces::DataSource::Status::VALID,
                     nil
@@ -562,15 +567,26 @@ module LaunchDarkly
               return SyncResult::FALLBACK if @stop_event.set?
 
               # Handle the update
-              @store.apply(update.change_set, true) if update.change_set
+              if update.change_set.nil? || @store.apply(update.change_set, true)
+                valid = update.state == LaunchDarkly::Interfaces::DataSource::Status::VALID
+                record_environment_id(update.environment_id) if valid
 
-              valid = update.state == LaunchDarkly::Interfaces::DataSource::Status::VALID
-              record_environment_id(update.environment_id) if valid
+                # Update status
+                @data_source_status_provider.update_status(update.state, update.error)
 
-              # Update status
-              @data_source_status_provider.update_status(update.state, update.error)
-
-              @ready_event.set if valid
+                @ready_event.set if valid
+              else
+                # The store rejected the data. Do not report the data source as valid.
+                @data_source_status_provider.update_status(
+                  LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
+                  LaunchDarkly::Interfaces::DataSource::ErrorInfo.new(
+                    LaunchDarkly::Interfaces::DataSource::ErrorInfo::STORE_ERROR,
+                    0,
+                    "Synchronizer #{synchronizer.name} returned data that the store could not apply",
+                    Time.now
+                  )
+                )
+              end
 
               return SyncResult::FDV1 if update.fallback_to_fdv1
 
