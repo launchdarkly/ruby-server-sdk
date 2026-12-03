@@ -146,6 +146,7 @@ class ClientEntity
       startWaitTimeMs / 1_000.0)
 
     @listeners = ListenerRegistry.new(@client.flag_tracker)
+    @parent_components = []
   end
 
   def initialized?
@@ -272,9 +273,24 @@ class ClientEntity
     @listeners.unregister(params[:listenerId])
   end
 
+  #
+  # Simulates a fork: the client re-initializes as it does in a child process, in this process.
+  #
+  # After a real fork, the components from before postfork keep running in the parent process, and
+  # the child has none of their threads. Here they keep running in this process. The client does
+  # not stop them, so this entity stops them when it closes.
+  #
+  def postfork
+    @parent_components << [:@data_system, :@event_processor, :@big_segment_store_manager].map do |name|
+      @client.instance_variable_get(name)
+    end
+    @client.postfork
+  end
+
   def close
     @listeners.close_all
     @client.close
+    @parent_components.flatten.each(&:stop)
     @log.info("Test ended")
   end
 

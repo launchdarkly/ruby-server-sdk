@@ -62,6 +62,7 @@ get '/' do
       'service-endpoints',
       'tls:verify-peer',
       'flag-overrides',
+      'postfork',
     ],
   }.to_json
 end
@@ -144,6 +145,9 @@ post '/clients/:id' do |clientId|
     return 201
   when "registerFlagValueChangeListener"
     client.register_flag_value_change_listener(params[:registerFlagValueChangeListener])
+    return 201
+  when "postfork"
+    client.postfork
     return 201
   when "unregisterListener"
     success = client.unregister_listener(params[:unregisterListener])
