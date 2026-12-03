@@ -324,22 +324,24 @@ module LaunchDarkly
               sleep 0.2
               original.call
             end
-            updates = Queue.new
+            updates = []
+            received = Concurrent::Event.new
 
             thread = Thread.new do
               synchronizer.sync(MockSelectorStore.new(LaunchDarkly::Interfaces::DataSystem::Selector.no_selector)) do |update|
                 updates << update
+                received.set
               end
             end
 
             begin
-              first = updates.pop(timeout: 1)
-              expect(first.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED)
+              expect(received.wait(1)).to be true
+              expect(updates.first.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED)
 
               synchronizer.stop
               expect(thread.join(1)).not_to be_nil
               expect(fetches).to eq(1)
-              expect(updates).to be_empty
+              expect(updates.length).to eq(1)
             ensure
               thread.kill
             end
