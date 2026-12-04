@@ -37,15 +37,21 @@ module LaunchDarkly
           allow(Util).to receive(:new_http_client).and_return(client)
         end
 
+        # Older versions of the http gem require a request and a body to make a response.
+        def make_response(status, headers = {})
+          request = HTTP::Request.new(verb: :post, uri: "http://events.example.com/bulk")
+          HTTP::Response.new(status: status, version: "1.1", headers: headers, body: "", request: request)
+        end
+
         def response_with_failed_read(status, headers = {})
-          response = HTTP::Response.new(status: status, version: "1.1", headers: headers)
+          response = make_response(status, headers)
           allow(response).to receive(:flush).and_raise(HTTP::TimeoutError)
           response
         end
 
         it "retries with the same payload ID after a 503" do
           unavailable = response_with_failed_read(503)
-          success = HTTP::Response.new(status: 200, version: "1.1")
+          success = make_response(200)
           allow(success).to receive(:flush).and_return(success)
           requests = []
           expect(client).to receive(:request).ordered do |method, uri, **options|
