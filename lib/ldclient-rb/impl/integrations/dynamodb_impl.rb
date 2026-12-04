@@ -284,18 +284,59 @@ module LaunchDarkly
         end
 
         class DynamoDBUtil
+          # BatchWriteItem accepts at most 25 requests.
+          BATCH_SIZE = 25
+
+          # DynamoDB returns unprocessed items when it throttles part of a batch, and rejects the whole
+          # batch with ProvisionedThroughputExceededException when the table is over capacity. Both are
+          # retried with jittered exponential backoff, sharing one budget per batch. The values match
+          # the js-core DynamoDB store, and give a table with modest capacity time to drain a batch.
+          MAX_UNPROCESSED_RETRIES = 10
+          UNPROCESSED_RETRY_BASE_DELAY = 0.1
+          UNPROCESSED_RETRY_MAX_DELAY = 5.0
+
           #
           # Calls client.batch_write_item as many times as necessary to submit all of the given requests.
-          # The requests array is consumed.
+          # The requests array is consumed. Raises if DynamoDB still reports unprocessed items after the
+          # retries.
+          #
+          # Batches are written strictly in order, and a batch's unprocessed items are retried before the
+          # next batch starts. Callers order the requests (for example, the $inited marker last), and
+          # deferring a throttled item past a later batch would break that order.
           #
           def self.batch_write_requests(client, table, requests)
-            batch_size = 25
-            while true
-              chunk = requests.shift(batch_size)
-              break if chunk.empty?
-              client.batch_write_item({ request_items: { table => chunk } })
+            until requests.empty?
+              pending = requests.shift(BATCH_SIZE)
+              (0..MAX_UNPROCESSED_RETRIES).each do |attempt|
+                sleep(unprocessed_retry_delay(attempt)) if attempt > 0
+                begin
+                  result = client.batch_write_item({ request_items: { table => pending } })
+                  pending = unprocessed_requests(result, table)
+                rescue Aws::DynamoDB::Errors::ProvisionedThroughputExceededException
+                  raise if attempt == MAX_UNPROCESSED_RETRIES
+                end
+                break if pending.empty?
+              end
+              unless pending.empty?
+                raise "DynamoDB batch write returned #{pending.length} unprocessed item(s) after #{MAX_UNPROCESSED_RETRIES} retries"
+              end
             end
           end
+
+          #
+          # The delay doubles from the base and is capped. Keeping only the second half of it as jitter
+          # spreads out retries from several SDK instances writing to the same table.
+          #
+          def self.unprocessed_retry_delay(attempt)
+            delay = [UNPROCESSED_RETRY_MAX_DELAY, UNPROCESSED_RETRY_BASE_DELAY * (2**(attempt - 1))].min
+            delay / 2 + rand * (delay / 2)
+          end
+
+          def self.unprocessed_requests(result, table)
+            items = result.unprocessed_items && result.unprocessed_items[table]
+            (items || []).map { |item| item.respond_to?(:to_h) ? item.to_h : item }
+          end
+          private_class_method :unprocessed_retry_delay, :unprocessed_requests
         end
       end
     end
