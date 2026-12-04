@@ -947,6 +947,138 @@ module LaunchDarkly
             expect(persistent.disable_cache_called_count).to eq(2)
           end
         end
+
+        describe "slow persistent store writes" do
+          # A persistent store whose writes block until the spec releases them, like a DynamoDB
+          # write that is retrying throttled items.
+          class BlockingPersistentStore < StubPersistentStore
+            attr_reader :write_started
+
+            def initialize
+              super
+              hold
+            end
+
+            # Makes the following writes block until release.
+            def hold
+              @write_started = Concurrent::Event.new
+              @release = Concurrent::Event.new
+            end
+
+            def release
+              @release.set
+            end
+
+            def init(all_data)
+              block_write
+              super
+            end
+
+            def upsert(kind, item)
+              block_write
+              super
+            end
+
+            private def block_write
+              @write_started.set
+              raise "write was never released" unless @release.wait(5)
+            end
+          end
+
+          let(:persistent_store) { BlockingPersistentStore.new }
+
+          before do
+            subject.with_persistence(persistent_store, true, nil)
+          end
+
+          after do
+            persistent_store.release
+          end
+
+          def change_set(intent_code, version)
+            change = LaunchDarkly::Interfaces::DataSystem::Change.new(
+              action: LaunchDarkly::Interfaces::DataSystem::ChangeType::PUT,
+              kind: LaunchDarkly::Interfaces::DataSystem::ObjectKind::FLAG,
+              key: flag_key,
+              version: version,
+              object: flag_data.merge(version: version)
+            )
+            LaunchDarkly::Interfaces::DataSystem::ChangeSet.new(
+              intent_code: intent_code,
+              changes: [change],
+              selector: LaunchDarkly::Interfaces::DataSystem::Selector.new(state: "p:#{version}", version: version)
+            )
+          end
+
+          let(:full) { LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_FULL }
+          let(:delta) { LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_CHANGES }
+
+          # Reads the flag on another thread, as an evaluation would, and fails if the read waits.
+          def read_flag_version_without_waiting
+            reader = Thread.new { subject.get(FEATURES, flag_key)&.version }
+            expect(reader.join(1)).not_to be_nil, "the read waited for the persistent store write"
+            reader.value
+          end
+
+          it "serves a full data set to readers while its persistent write is in progress" do
+            writer = Thread.new { subject.apply(change_set(full, 1), true) }
+            expect(persistent_store.write_started.wait(2)).to be true
+
+            expect(read_flag_version_without_waiting).to eq(1)
+
+            persistent_store.release
+            expect(writer.value).to be true
+            expect(persistent_store.get(FEATURES, flag_key)[:version]).to eq(1)
+          end
+
+          it "serves a delta to readers while its persistent write is in progress" do
+            persistent_store.release
+            subject.apply(change_set(full, 1), true)
+            persistent_store.reset_tracking
+            persistent_store.hold
+
+            writer = Thread.new { subject.apply(change_set(delta, 2), true) }
+            expect(persistent_store.write_started.wait(2)).to be true
+
+            expect(read_flag_version_without_waiting).to eq(2)
+
+            persistent_store.release
+            expect(writer.value).to be true
+            expect(persistent_store.upsert_calls).to eq([[FEATURES, flag_key.to_s, 2]])
+          end
+
+          it "does not block readers while commit writes to the persistent store" do
+            persistent_store.release
+            subject.apply(change_set(full, 1), true)
+            persistent_store.reset_tracking
+            persistent_store.hold
+
+            committer = Thread.new { subject.commit }
+            expect(persistent_store.write_started.wait(2)).to be true
+
+            expect(read_flag_version_without_waiting).to eq(1)
+
+            persistent_store.release
+            expect(committer.value).to be_nil
+            expect(persistent_store.init_called_count).to eq(1)
+          end
+
+          it "applies a later changeset only after the earlier one's persistent write finishes" do
+            first = Thread.new { subject.apply(change_set(full, 1), true) }
+            expect(persistent_store.write_started.wait(2)).to be true
+
+            second = Thread.new { subject.apply(change_set(delta, 2), true) }
+            expect(second.join(0.2)).to be_nil
+            expect(read_flag_version_without_waiting).to eq(1)
+
+            persistent_store.release
+            expect(first.value).to be true
+            expect(second.value).to be true
+            expect(read_flag_version_without_waiting).to eq(2)
+            expect(persistent_store.upsert_calls).to eq([[FEATURES, flag_key.to_s, 2]])
+            expect(persistent_store.get(FEATURES, flag_key)[:version]).to eq(2)
+          end
+        end
       end
     end
   end
