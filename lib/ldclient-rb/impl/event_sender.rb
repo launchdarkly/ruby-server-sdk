@@ -68,14 +68,29 @@ module LaunchDarkly
               end
 
               response = http_client.request("POST", uri, headers: headers, body: body)
-              # must fully read body for persistent connections
-              response.to_s
             rescue StandardError => exn
-              http_client.close
               @logger.warn { "[LDClient] Error sending events: #{exn.inspect}." }
+              begin
+                http_client.close
+              rescue StandardError
+                # Ignored
+              end
               next
             end
             status = response.status.code
+            # The persistent connection is reusable only after the body is fully read.
+            # A failure here does not change the status, so status handling continues.
+            # Close the connection so that the next request uses a new connection.
+            begin
+              response.flush
+            rescue StandardError => exn
+              @logger.warn { "[LDClient] Error reading event response body: #{exn.inspect}." }
+              begin
+                http_client.close
+              rescue StandardError
+                # Ignored
+              end
+            end
             if status >= 200 && status < 300
               res_time = nil
               unless response.headers["date"].nil?
