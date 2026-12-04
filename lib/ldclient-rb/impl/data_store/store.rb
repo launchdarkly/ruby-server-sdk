@@ -59,8 +59,14 @@ module LaunchDarkly
           # Identifies the current data
           @selector = LaunchDarkly::Interfaces::DataSystem::Selector.no_selector
 
-          # Thread synchronization
+          # Thread synchronization. @lock guards this object's state and is taken by every read, so
+          # evaluations wait on it. It is never held during a persistent store write, which can take
+          # seconds or longer (a slow network, or DynamoDB retrying throttled writes).
           @lock = Mutex.new
+
+          # Serializes apply and commit, so changesets and their persistent writes happen in the
+          # order they arrive. Only writers take it. Lock order: @write_lock, then @lock.
+          @write_lock = Mutex.new
         end
 
         #
@@ -120,17 +126,26 @@ module LaunchDarkly
         def apply(change_set, persist)
           collections = changes_to_store_data(change_set.changes)
 
-          @lock.synchronize do
+          @write_lock.synchronize do
             begin
-              case change_set.intent_code
-              when LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_FULL
-                return false unless set_basis(collections, change_set.selector, persist)
-              when LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_CHANGES
-                return false unless apply_delta(collections, change_set.selector, persist)
-              when LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_NONE
-                # No-op, no changes to apply
-                return true
+              update = nil
+              @lock.synchronize do
+                case change_set.intent_code
+                when LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_FULL
+                  update = set_basis(collections, change_set.selector, persist)
+                when LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_CHANGES
+                  update = apply_delta(collections, change_set.selector, persist)
+                when LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_NONE
+                  # No-op, no changes to apply
+                  return true
+                end
               end
+              return false if update.nil?
+
+              # The memory store already serves the new data. Writing it to the persistent store
+              # happens outside @lock, so evaluations do not wait for the write.
+              update[:persist]&.call
+              send_change_events(update[:affected_items])
 
               # Notify changeset listeners
               @change_set_broadcaster.broadcast(change_set)
@@ -148,16 +163,22 @@ module LaunchDarkly
         # @return [Exception, nil] Exception if commit failed, nil otherwise
         #
         def commit
-          @lock.synchronize do
-            return nil unless should_persist?
+          @write_lock.synchronize do
+            persistent_store = nil
+            all_data = {}
+            @lock.synchronize do
+              return nil unless should_persist?
 
-            begin
-              # Get all data from memory store and write to persistent store
-              all_data = {}
+              persistent_store = @persistent_store
               [FEATURES, SEGMENTS].each do |kind|
                 all_data[kind] = @memory_store.all(kind)
               end
-              @persistent_store.init(all_data)
+            end
+
+            # @write_lock keeps any changeset from landing between the snapshot and this write, and
+            # @lock is released so evaluations do not wait for it.
+            begin
+              persistent_store.init(all_data)
             rescue => e
               return e
             end
@@ -242,7 +263,10 @@ module LaunchDarkly
         # @param collections [Hash{Object => Hash{Symbol => Hash}}] Hash of data kinds to collections of items
         # @param selector [LaunchDarkly::Interfaces::DataSystem::Selector, nil] The selector
         # @param persist [Boolean] Whether to persist the data
-        # @return [Boolean] true if the memory store accepted the data
+        # @return [Hash, nil] nil if the memory store rejected the data. Otherwise :persist, a proc
+        #   that writes the data to the persistent store (nil if there is nothing to write), and
+        #   :affected_items, the items to send change events for. The caller runs both after
+        #   releasing @lock.
         #
         private def set_basis(collections, selector, persist)
           # Take snapshot for change detection if we have flag listeners
@@ -255,7 +279,7 @@ module LaunchDarkly
           end
 
           ok = @memory_store.set_basis(collections)
-          return false unless ok
+          return nil unless ok
 
           # Update dependency tracker
           reset_dependency_tracker(collections)
@@ -273,16 +297,15 @@ module LaunchDarkly
           # loop on this very call.
           disable_persistent_cache
 
-          # Persist to persistent store if configured and writable
-          @persistent_store.init(collections) if should_persist?
-
-          # Send change events if we had listeners
-          if old_data
-            affected_items = compute_changed_items_for_full_data_set(old_data, collections)
-            send_change_events(affected_items)
+          persist_write = nil
+          if should_persist?
+            persistent_store = @persistent_store
+            persist_write = -> { persistent_store.init(collections) }
           end
 
-          true
+          affected_items = old_data ? compute_changed_items_for_full_data_set(old_data, collections) : Set.new
+
+          { persist: persist_write, affected_items: affected_items }
         end
 
         #
@@ -291,11 +314,11 @@ module LaunchDarkly
         # @param collections [Hash{Object => Hash{Symbol => Hash}}] Hash of data kinds to collections with updates
         # @param selector [LaunchDarkly::Interfaces::DataSystem::Selector, nil] The selector
         # @param persist [Boolean] Whether to persist the changes
-        # @return [Boolean] true if the memory store accepted the changes
+        # @return [Hash, nil] as for {#set_basis}
         #
         private def apply_delta(collections, selector, persist)
           ok = @memory_store.apply_delta(collections)
-          return false unless ok
+          return nil unless ok
 
           has_listeners = @flag_change_broadcaster.has_listeners?
           affected_items = Set.new
@@ -313,18 +336,19 @@ module LaunchDarkly
           @persist = persist
           @selector = selector || LaunchDarkly::Interfaces::DataSystem::Selector.no_selector
 
+          persist_write = nil
           if should_persist?
-            collections.each do |kind, kind_data|
-              kind_data.each do |_key, item|
-                @persistent_store.upsert(kind, item)
+            persistent_store = @persistent_store
+            persist_write = lambda do
+              collections.each do |kind, kind_data|
+                kind_data.each do |_key, item|
+                  persistent_store.upsert(kind, item)
+                end
               end
             end
           end
 
-          # Send change events
-          send_change_events(affected_items) unless affected_items.empty?
-
-          true
+          { persist: persist_write, affected_items: affected_items }
         end
 
         #
