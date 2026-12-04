@@ -77,9 +77,12 @@ module LaunchDarkly
           @data_source_broadcaster = LaunchDarkly::Impl::Broadcaster.new(@shared_executor, @logger)
           @data_store_broadcaster = LaunchDarkly::Impl::Broadcaster.new(@shared_executor, @logger)
 
+          # Inside the block passed to define_singleton_method, self is the listener, not this
+          # FDv2 instance, so the block calls the recovery method through a bound Method object.
+          outage_recovery = method(:persistent_store_outage_recovery)
           recovery_listener = Object.new
           recovery_listener.define_singleton_method(:update) do |data_store_status|
-            persistent_store_outage_recovery(data_store_status)
+            outage_recovery.call(data_store_status)
           end
           @data_store_broadcaster.add_listener(recovery_listener)
 

@@ -172,6 +172,37 @@ module LaunchDarkly
           fdv2.stop
         end
 
+        it "flushes in-memory data when the data store status broadcaster reports a stale store" do
+          persistent_store = StubFeatureStore.new
+
+          td_synchronizer = LaunchDarkly::Integrations::TestDataV2.data_source
+          td_synchronizer.update(td_synchronizer.flag("flagkey").on(true))
+
+          data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+            .initializers(nil)
+            .synchronizers([td_synchronizer.test_data_ds_builder])
+            .data_store(persistent_store, :read_write)
+            .build
+
+          fdv2 = FDv2.new(sdk_key, config, data_system_config)
+          ready_event = fdv2.start
+          expect(ready_event.wait(2)).to be true
+
+          persistent_store.reset_operation_tracking
+
+          # Go through the public status provider, so the recovery listener registered by FDv2
+          # receives the status from the broadcaster rather than being called directly.
+          fdv2.data_store_status_provider.update_status(LaunchDarkly::Interfaces::DataStore::Status.new(false, false))
+          fdv2.data_store_status_provider.update_status(LaunchDarkly::Interfaces::DataStore::Status.new(true, true))
+
+          deadline = Time.now + 2
+          sleep 0.01 while persistent_store.init_called_count.zero? && Time.now < deadline
+          expect(persistent_store.init_called_count).to be > 0
+          expect(persistent_store.get_data_snapshot[LaunchDarkly::Impl::DataStore::FEATURES]).to have_key(:flagkey)
+
+          fdv2.stop
+        end
+
         it "does not flush when store comes back online without stale data" do
           persistent_store = StubFeatureStore.new
 
