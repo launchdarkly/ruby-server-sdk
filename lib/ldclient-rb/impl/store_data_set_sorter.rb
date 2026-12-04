@@ -35,18 +35,23 @@ module LaunchDarkly
         items_out = {}
         until remaining_items.empty?
           # pick a random item that hasn't been updated yet
-          _, item = remaining_items.first
-          self.add_with_dependencies_first(item, dependency_fn, remaining_items, items_out)
+          item_key, item = remaining_items.first
+          self.add_with_dependencies_first(item_key, item, dependency_fn, remaining_items, items_out)
         end
         items_out
       end
 
-      def self.add_with_dependencies_first(item, dependency_fn, remaining_items, items_out)
-        item_key = item[:key].to_sym
+      #
+      # Items are tracked by their key in the input hash, not by the item's own :key, so every
+      # call removes an entry from remaining_items even when the two differ. This matches the
+      # Go and Java SDKs, which also key the output by the collection key.
+      #
+      def self.add_with_dependencies_first(item_key, item, dependency_fn, remaining_items, items_out)
         remaining_items.delete(item_key)  # we won't need to visit this item again
         dependency_fn.call(item).each do |dep_key|
-          dep_item = remaining_items[dep_key.to_sym]
-          self.add_with_dependencies_first(dep_item, dependency_fn, remaining_items, items_out) unless dep_item.nil?
+          dep_key = dep_key.to_sym
+          dep_item = remaining_items[dep_key]
+          self.add_with_dependencies_first(dep_key, dep_item, dependency_fn, remaining_items, items_out) unless dep_item.nil?
         end
         items_out[item_key] = item
       end
