@@ -28,6 +28,9 @@ module LaunchDarkly
           include LaunchDarkly::Interfaces::FeatureStore
 
           attr_reader :init_called_count, :upsert_calls, :data
+          # When true, init and upsert raise after counting the call, as a store at its memory
+          # limit does while still answering availability checks.
+          attr_accessor :fail_writes
 
           def initialize(initial_data = nil)
             @data = {
@@ -45,6 +48,7 @@ module LaunchDarkly
 
           def init(all_data)
             @init_called_count += 1
+            raise "write failed" if @fail_writes
             if all_data
               @data[LaunchDarkly::Impl::DataStore::FEATURES] = (all_data[LaunchDarkly::Impl::DataStore::FEATURES] || {}).dup
               @data[LaunchDarkly::Impl::DataStore::SEGMENTS] = (all_data[LaunchDarkly::Impl::DataStore::SEGMENTS] || {}).dup
@@ -70,6 +74,7 @@ module LaunchDarkly
 
           def upsert(kind, item)
             @upsert_calls << [kind, item[:key], item[:version]]
+            raise "write failed" if @fail_writes
             key = item[:key]
             existing = @data[kind][key]
             if !existing || existing[:version] < item[:version]
@@ -201,6 +206,60 @@ module LaunchDarkly
           expect(persistent_store.get_data_snapshot[LaunchDarkly::Impl::DataStore::FEATURES]).to have_key(:flagkey)
 
           fdv2.stop
+        end
+
+        it "paces recovery attempts when the store reports available but every write fails" do
+          persistent_store = StubFeatureStore.new
+
+          td_synchronizer = LaunchDarkly::Integrations::TestDataV2.data_source
+          td_synchronizer.update(td_synchronizer.flag("flagkey").on(true))
+
+          data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+            .initializers(nil)
+            .synchronizers([td_synchronizer.test_data_ds_builder])
+            .data_store(persistent_store, :read_write)
+            .build
+
+          # Each failed write logs an error, so this example uses a silent logger.
+          fdv2 = FDv2.new(sdk_key, LaunchDarkly::Config.new(logger: $null_log), data_system_config)
+          expect(fdv2.start.wait(2)).to be true
+
+          # The failed upsert marks the store unavailable. Its available? stays true, so each
+          # availability check reports a recovery, whose rewrite fails and starts the cycle again.
+          persistent_store.fail_writes = true
+          persistent_store.reset_operation_tracking
+          td_synchronizer.update(td_synchronizer.flag("other").on(true))
+
+          sleep 1.2
+
+          # One availability check per 0.5 s poll interval allows about two attempts here. Without
+          # the interval before the first check, this loop made thousands.
+          expect(persistent_store.init_called_count).to be_between(1, 3)
+
+          fdv2.stop
+        end
+
+        it "does not rewrite the store for a recovery status that arrives after stop" do
+          persistent_store = StubFeatureStore.new
+
+          td_synchronizer = LaunchDarkly::Integrations::TestDataV2.data_source
+          td_synchronizer.update(td_synchronizer.flag("flagkey").on(true))
+
+          data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+            .initializers(nil)
+            .synchronizers([td_synchronizer.test_data_ds_builder])
+            .data_store(persistent_store, :read_write)
+            .build
+
+          fdv2 = FDv2.new(sdk_key, config, data_system_config)
+          expect(fdv2.start.wait(2)).to be true
+          fdv2.stop
+          persistent_store.reset_operation_tracking
+
+          # A status queued on the executor before stop is delivered this way after it.
+          fdv2.send(:persistent_store_outage_recovery, LaunchDarkly::Interfaces::DataStore::Status.new(true, true))
+
+          expect(persistent_store.init_called_count).to eq(0)
         end
 
         it "does not flush when store comes back online without stale data" do

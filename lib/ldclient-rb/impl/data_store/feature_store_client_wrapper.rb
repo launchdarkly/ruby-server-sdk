@@ -15,6 +15,9 @@ module LaunchDarkly
       class FeatureStoreClientWrapperV2
         include LaunchDarkly::Interfaces::FeatureStore
 
+        # Seconds between availability checks while the store is unavailable.
+        POLL_INTERVAL = 0.5
+
         #
         # Initialize the wrapper.
         #
@@ -139,7 +142,11 @@ module LaunchDarkly
               poller_to_stop = @poller
               @poller = nil
             elsif @poller.nil?
-              task = LaunchDarkly::Impl::RepeatingTask.new(0.5, 0, method(:check_availability), @logger, "LDClient/DataStoreWrapperV2#check-availability")
+              # The first check waits a full interval, as in the Go and Java SDKs. A store can report
+              # itself available while every write fails (Redis at maxmemory, an oversized DynamoDB
+              # item). Each recovery then triggers a rewrite that fails and marks the store
+              # unavailable again, so an immediate first check would repeat that cycle in a tight loop.
+              task = LaunchDarkly::Impl::RepeatingTask.new(POLL_INTERVAL, POLL_INTERVAL, method(:check_availability), @logger, "LDClient/DataStoreWrapperV2#check-availability")
               @poller = task
               @poller.start
             end

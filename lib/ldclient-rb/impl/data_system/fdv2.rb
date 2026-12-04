@@ -655,6 +655,9 @@ module LaunchDarkly
         # @return [void]
         #
         def persistent_store_outage_recovery(data_store_status)
+          # stop closes the store before it shuts down the executor that delivers status changes, so
+          # a status queued before stop can arrive after the store is closed.
+          return if @stop_event.set?
           return unless data_store_status.available
           return unless data_store_status.stale
 
