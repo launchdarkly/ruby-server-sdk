@@ -2,6 +2,18 @@
 
 All notable changes to the LaunchDarkly Ruby SDK will be documented in this file. This project adheres to [Semantic Versioning](http://semver.org).
 
+## [8.20.2](https://github.com/launchdarkly/ruby-server-sdk/compare/8.20.1...8.20.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* cache polling ETags only for accepted payloads ([#515](https://github.com/launchdarkly/ruby-server-sdk/issues/515)) ([c0d19d3](https://github.com/launchdarkly/ruby-server-sdk/commit/c0d19d35280247a31e3d4007630f8b04b9b33719))
+* Fetch fresh flag data after polling rejects a malformed payload ([#519](https://github.com/launchdarkly/ruby-server-sdk/issues/519)) ([fc835f9](https://github.com/launchdarkly/ruby-server-sdk/commit/fc835f95c4dc2957bfc8886c85730f08bb1533ef))
+* Prevent a failed event delivery from causing the next batch's first attempt to fail ([0bece02](https://github.com/launchdarkly/ruby-server-sdk/commit/0bece0253d37b389c2192a132e4b38bf9d004d88))
+* Prevent dropped event batches when reading the response body fails ([0bece02](https://github.com/launchdarkly/ruby-server-sdk/commit/0bece0253d37b389c2192a132e4b38bf9d004d88))
+* Prevent the file data source from missing a file change made during startup ([#497](https://github.com/launchdarkly/ruby-server-sdk/issues/497)) ([3c12485](https://github.com/launchdarkly/ruby-server-sdk/commit/3c12485eab047ddd80718ad03cc12b6e5d62437c))
+* Stop reporting the data source as valid when the store rejects FDv2 data ([#518](https://github.com/launchdarkly/ruby-server-sdk/issues/518)) ([a676dbb](https://github.com/launchdarkly/ruby-server-sdk/commit/a676dbbdf9a8da1420817b9950bb7ce4ccec1c75))
+
 ## [8.20.1](https://github.com/launchdarkly/ruby-server-sdk/compare/8.20.0...8.20.1) (2026-11-20)
 
 
