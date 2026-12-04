@@ -305,6 +305,48 @@ module LaunchDarkly
             expect(valid.change_set.changes[0].action).to eq(LaunchDarkly::Interfaces::DataSystem::ChangeType::DELETE)
           end
 
+          it "does not poll again when stopped during the wait after a recoverable error" do
+            failure = LaunchDarkly::Result.fail(
+              "error for test",
+              LaunchDarkly::Impl::DataSource::UnexpectedResponseError.new(503)
+            )
+            success = LaunchDarkly::Result.success(LaunchDarkly::Interfaces::DataSystem::ChangeSetBuilder.no_changes, {})
+            requester = ListBasedRequester.new([failure, success])
+            fetches = 0
+            allow(requester).to receive(:fetch).and_wrap_original do |original, *args|
+              fetches += 1
+              original.call(*args)
+            end
+
+            synchronizer = PollingDataSource.new(1000, requester, logger)
+            # The delay makes the gap between the two events that stop sets longer.
+            allow(synchronizer.instance_variable_get(:@stop)).to receive(:set).and_wrap_original do |original|
+              sleep 0.2
+              original.call
+            end
+            updates = []
+            received = Concurrent::Event.new
+
+            thread = Thread.new do
+              synchronizer.sync(MockSelectorStore.new(LaunchDarkly::Interfaces::DataSystem::Selector.no_selector)) do |update|
+                updates << update
+                received.set
+              end
+            end
+
+            begin
+              expect(received.wait(1)).to be true
+              expect(updates.first.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED)
+
+              synchronizer.stop
+              expect(thread.join(1)).not_to be_nil
+              expect(fetches).to eq(1)
+              expect(updates.length).to eq(1)
+            ensure
+              thread.kill
+            end
+          end
+
           it "unrecoverable error shuts down" do
             failure = LaunchDarkly::Result.fail(
               "error for test",
