@@ -123,6 +123,32 @@ module LaunchDarkly
             expect(requester.fetch(nil).error).to start_with("Invalid")
           end
 
+          [304, 503].each do |status|
+            it "can reuse the persistent connection after a #{status} response" do
+              # http.rb 5.x raises StateError on the next request if the body of the previous response was not read.
+              with_server do |server|
+                statuses = [200, status, 200]
+                server.setup_response("/") do |_req, res|
+                  res.status = statuses.shift
+                  res["ETag"] = '"a"'
+                  res.body = valid_body(true) if res.status == 200
+                  res.body = "service unavailable" if res.status == 503
+                end
+                requester = requester_class.new("sdk_key", HttpConfigOptions.new(base_uri: server.base_uri.to_s),
+                                                Config.new(logger: $null_log))
+                begin
+                  expect(requester.fetch(nil)).to be_success
+                  requester.fetch(nil)
+                  result = requester.fetch(nil)
+                  expect(result.error).to be_nil
+                  expect(server.requests.length).to eq(3)
+                ensure
+                  requester.stop
+                end
+              end
+            end
+          end
+
           it "abandons a connect attempt after the connect timeout" do
             socket_factory = HangingSocketFactory.new
             http_config = HttpConfigOptions.new(
