@@ -40,6 +40,26 @@ module LaunchDarkly
       end
 
       #
+      # Reads and discards the body of a response that is returned without being parsed.
+      # The persistent connection can be reused only after the body is fully read;
+      # if reading it fails, the connection is closed so that the next request opens a new one.
+      #
+      # @param response [HTTP::Response]
+      # @param http_client [HTTP::Client]
+      # @param logger [Logger]
+      #
+      def self.discard_response_body(response, http_client, logger)
+        response.flush
+      rescue StandardError => e
+        logger.debug { "[LDClient] Error reading polling response body: #{e.inspect}" }
+        begin
+          http_client.close
+        rescue StandardError
+          # Ignored
+        end
+      end
+
+      #
       # Performs a case-insensitive header lookup that works with both
       # case-insensitive header containers (e.g. `HTTP::Headers`) and plain
       # Ruby hashes -- including hashes whose keys we have downcased
@@ -331,6 +351,10 @@ module LaunchDarkly
             status = response.status.code
             response_headers = response.headers.to_h.transform_keys(&:downcase)
 
+            if status >= 400 || status == 304
+              LaunchDarkly::Impl::DataSystem.discard_response_body(response, @http_client, @config.logger)
+            end
+
             if status >= 400
               return LaunchDarkly::Result.fail(
                 "HTTP error #{status}",
@@ -418,6 +442,10 @@ module LaunchDarkly
             response = @http_client.request("GET", uri, headers: headers)
             status = response.status.code
             response_headers = response.headers.to_h.transform_keys(&:downcase)
+
+            if status >= 400 || status == 304
+              LaunchDarkly::Impl::DataSystem.discard_response_body(response, @http_client, @config.logger)
+            end
 
             if status >= 400
               return LaunchDarkly::Result.fail(
