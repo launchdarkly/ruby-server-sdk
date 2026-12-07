@@ -33,6 +33,9 @@
         "flagChanges": {
           "introduced": "2.0"
         },
+        "flagOverrides": {
+          "introduced": "8.20"
+        },
         "hooks": {
           "introduced": "8.4"
         },
