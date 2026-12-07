@@ -160,7 +160,7 @@ module LaunchDarkly
                     environment_id: envid,
                     fallback_to_fdv1: false
                   )
-                  @interrupt_event.wait(@poll_interval)
+                  break if @interrupt_event.wait(@poll_interval)
                   next
                 end
 
@@ -219,8 +219,8 @@ module LaunchDarkly
         #
         def stop
           @logger.info { "[LDClient] Stopping PollingDataSourceV2 synchronizer" }
-          @interrupt_event.set
           @stop.set
+          @interrupt_event.set
         end
 
         #
