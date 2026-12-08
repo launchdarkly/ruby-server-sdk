@@ -2,6 +2,7 @@
 
 require "spec_helper"
 require "http_util"
+require "capturing_logger"
 require "ldclient-rb/impl/data_system/polling"
 
 module LaunchDarkly
@@ -22,6 +23,8 @@ module LaunchDarkly
             allow(Impl::Util).to receive(:new_http_client).with(http_config).and_return(client)
             allow(client).to receive(:use).with(:auto_inflate).and_return(client)
             allow(client).to receive(:headers).and_return(client)
+            # The stubbed responses have no connection, so there is no body to discard.
+            allow(DataSystem).to receive(:discard_response_body)
             allow(client).to receive(:request) do |_method, _uri, headers:|
               sent_etags << headers["If-None-Match"]
               yield headers["If-None-Match"]
@@ -123,29 +126,118 @@ module LaunchDarkly
             expect(requester.fetch(nil).error).to start_with("Invalid")
           end
 
-          [304, 503].each do |status|
-            it "can reuse the persistent connection after a #{status} response" do
-              # http.rb 5.x raises StateError on the next request if the body of the previous response was not read.
+          describe "with a persistent connection" do
+            let(:logger) { CapturingLogger.new }
+
+            # Runs one fetch for each response in the list, in order, against a local server.
+            # Each response is a block that sets up the WEBrick response.
+            # Returns the fetch results and the number of connections that the server accepted.
+            def fetch_each(responses)
               with_server do |server|
-                statuses = [200, status, 200]
-                server.setup_response("/") do |_req, res|
-                  res.status = statuses.shift
-                  res["ETag"] = '"a"'
-                  res.body = valid_body(true) if res.status == 200
-                  res.body = "service unavailable" if res.status == 503
-                end
-                requester = requester_class.new("sdk_key", HttpConfigOptions.new(base_uri: server.base_uri.to_s),
-                                                Config.new(logger: $null_log))
+                server.setup_response("/") { |req, res| responses.fetch(server.requests.length - 1).call(req, res) }
+                requester = described_class.new("sdk_key", HttpConfigOptions.new(base_uri: server.base_uri.to_s),
+                                                Config.new(logger: logger))
                 begin
-                  expect(requester.fetch(nil)).to be_success
-                  requester.fetch(nil)
-                  result = requester.fetch(nil)
-                  expect(result.error).to be_nil
-                  expect(server.requests.length).to eq(3)
+                  results = responses.map { requester.fetch(nil) }
+                  expect(server.requests.length).to eq(responses.length)
+                  # The client port tells one connection from another.
+                  [results, server.requests.map { |req| req.peeraddr[1] }.uniq.length]
                 ensure
                   requester.stop
                 end
               end
+            end
+
+            let(:ok) do
+              lambda do |_req, res|
+                res.status = 200
+                res["ETag"] = '"a"'
+                res.body = valid_body(true)
+              end
+            end
+
+            def error_with_body(body, chunked: false, gzip: false)
+              lambda do |_req, res|
+                res.status = 503
+                res.chunked = chunked
+                res["Content-Encoding"] = "gzip" if gzip
+                res.body = body
+              end
+            end
+
+            it "reuses the connection after a 304 response" do
+              not_modified = lambda { |_req, res| res.status = 304 }
+              results, connections = fetch_each([ok, not_modified, ok])
+
+              expect(results.map(&:error)).to eq([nil, nil, nil])
+              expect(connections).to eq(1)
+            end
+
+            it "reuses the connection after an error response" do
+              results, connections = fetch_each([ok, error_with_body("service unavailable"), ok])
+
+              expect(results[1].error).to eq("HTTP error 503")
+              expect(results[2].error).to be_nil
+              expect(connections).to eq(1)
+            end
+
+            it "reuses the connection after a chunked error response" do
+              results, connections = fetch_each([ok, error_with_body("service unavailable", chunked: true), ok])
+
+              expect(results[1].error).to eq("HTTP error 503")
+              expect(results[2].error).to be_nil
+              expect(connections).to eq(1)
+            end
+
+            [false, true].each do |chunked|
+              it "opens a new connection after an error response with a large #{chunked ? 'chunked ' : ''}body" do
+                large_body = "x" * (DataSystem::MAX_DISCARDED_BODY_BYTES + 1)
+                results, connections = fetch_each([ok, error_with_body(large_body, chunked: chunked), ok])
+
+                expect(results[1].error).to eq("HTTP error 503")
+                expect(results[2].error).to be_nil
+                expect(connections).to eq(2)
+              end
+            end
+
+            # Writes a response whose body is shorter than its Content-Length.
+            def truncated_response(status)
+              "HTTP/1.1 #{status} Status\r\nContent-Length: 1000\r\n\r\n{"
+            end
+
+            def raw_ok_response
+              body = valid_body(true)
+              "HTTP/1.1 200 OK\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}"
+            end
+
+            # Fetches once for each response against a raw server, with a short read timeout.
+            def fetch_each_raw(responses)
+              with_raw_server(responses) do |server|
+                requester = described_class.new("sdk_key", HttpConfigOptions.new(base_uri: server.base_uri, read_timeout: 0.2),
+                                                Config.new(logger: logger))
+                begin
+                  results = responses.map { requester.fetch(nil) }
+                  expect(server.request_count).to eq(responses.length)
+                  results
+                ensure
+                  requester.stop
+                end
+              end
+            end
+
+            it "logs a warning and recovers when reading an error response body fails" do
+              results = fetch_each_raw([truncated_response(503), raw_ok_response])
+
+              expect(results[0].error).to eq("HTTP error 503")
+              expect(results[1].error).to be_nil
+              expect(logger.output).to match(/WARN.*Error reading polling response body/)
+            end
+
+            it "recovers when reading a successful response body fails" do
+              results = fetch_each_raw([truncated_response(200), raw_ok_response])
+
+              expect(results[0].error).to start_with("Network error")
+              expect(results[1].error).to be_nil
             end
           end
 

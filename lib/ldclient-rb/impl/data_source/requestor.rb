@@ -84,8 +84,18 @@ module LaunchDarkly
           end
           response = @http_client.request("GET", uri, headers: headers)
           status = response.status.code
-          # must fully read body for persistent connections
-          body = response.to_s
+          # The persistent connection can be reused only after the body is fully read.
+          # If reading the body fails, close the connection so that the next request opens a new one.
+          begin
+            body = response.to_s
+          rescue StandardError
+            begin
+              @http_client.close
+            rescue StandardError
+              # Ignored
+            end
+            raise
+          end
           @config.logger.debug { "[LDClient] Got response from uri: #{uri}\n\tstatus code: #{status}\n\theaders: #{response.headers.to_h}\n\tbody: #{body}" }
           commit_cache = -> {}
           if status == 304 && !cached.nil?

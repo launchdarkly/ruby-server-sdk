@@ -141,3 +141,71 @@ class HangingSocketFactory
     end
   end
 end
+
+# A server that writes raw HTTP responses, in order, one for each request.
+# It keeps each connection open after a response, so that the client can reuse it.
+# A response that is shorter than its Content-Length makes the client wait for the rest of the body.
+class RawHTTPServer
+  def initialize(responses)
+    @responses = responses
+    @lock = Mutex.new
+    @request_count = 0
+    @sockets = []
+    @server = TCPServer.new("127.0.0.1", 0)
+    @thread = Thread.new { accept_connections }
+  end
+
+  def base_uri
+    "http://127.0.0.1:#{@server.addr[1]}"
+  end
+
+  def request_count
+    @lock.synchronize { @request_count }
+  end
+
+  def stop
+    @thread.kill
+    sockets = @lock.synchronize { @sockets.dup }
+    sockets.each do |socket|
+      socket.close
+    rescue IOError
+      # The socket is already closed.
+    end
+    @server.close
+  end
+
+  private
+
+  def accept_connections
+    loop do
+      socket = @server.accept
+      @lock.synchronize { @sockets << socket }
+      Thread.new { serve(socket) }
+    end
+  end
+
+  def serve(socket)
+    loop do
+      line = socket.gets
+      line = socket.gets until line.nil? || line == "\r\n"
+      return if line.nil?
+
+      response = @lock.synchronize do
+        @request_count += 1
+        @responses[@request_count - 1]
+      end
+      socket.write(response)
+    end
+  rescue IOError, SystemCallError
+    # The client closed the connection.
+  end
+end
+
+def with_raw_server(responses)
+  server = RawHTTPServer.new(responses)
+  begin
+    yield server
+  ensure
+    server.stop
+  end
+end

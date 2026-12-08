@@ -41,6 +41,23 @@ module LaunchDarkly
       end
     end
 
+    it "recovers when reading a response body fails" do
+      expected_data = DataSetBuilder.new.flag(FlagBuilder.new("x").build)
+      body = expected_data.to_json
+      responses = [
+        # The body is shorter than its Content-Length, so the read times out.
+        "HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n{",
+        "HTTP/1.1 200 OK\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}",
+      ]
+      with_raw_server(responses) do |server|
+        with_requestor(server.base_uri, read_timeout: 0.2, logger: $null_log) do |requestor|
+          expect { requestor.request_all_data }.to raise_error(HTTP::TimeoutError)
+          expect(requestor.request_all_data).to eq expected_data.to_store_data
+          expect(server.request_count).to eq(2)
+        end
+      end
+    end
+
     describe "request_all_flags", flaky: true do
       it "uses expected URI and headers" do
         with_server do |server|
