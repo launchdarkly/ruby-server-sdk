@@ -39,6 +39,51 @@ module LaunchDarkly
         value == 'true'
       end
 
+      # The largest response body that discard_response_body reads to keep the connection.
+      # A larger body costs more to read than a new connection costs to open.
+      # The value is the same as the limit that http.rb 6.x uses before it reuses a connection.
+      MAX_DISCARDED_BODY_BYTES = 1_048_576
+
+      #
+      # Reads and discards the body of a response that is returned without being parsed.
+      # The persistent connection can be reused only after the body is fully read.
+      # The body is read in chunks, and no chunk is kept.
+      # If the body is longer than MAX_DISCARDED_BODY_BYTES, or if reading it fails,
+      # the connection is closed so that the next request opens a new one.
+      # The connection is also closed after a 304 response that has a Content-Length.
+      #
+      # @param response [HTTP::Response]
+      # @param http_client [HTTP::Client]
+      # @param logger [Logger]
+      #
+      def self.discard_response_body(response, http_client, logger)
+        # A 304 response has no body, but its Content-Length can give the size of the unchanged payload.
+        # The HTTP client then waits for that many bytes until the read times out. Do not read the body.
+        # MAX_DISCARDED_BODY_BYTES does not apply: the server sends no bytes, so a read waits for any length.
+        return close_http_client(http_client) if response.status.code == 304 && response.content_length.to_i > 0
+
+        # Count the bytes that are read. The Content-Length of a response can be missing or wrong.
+        bytes_read = 0
+        response.body.each do |chunk|
+          bytes_read += chunk.bytesize
+          return close_http_client(http_client) if bytes_read > MAX_DISCARDED_BODY_BYTES
+        end
+      rescue StandardError => e
+        logger.warn { "[LDClient] Error reading polling response body: #{e.inspect}" }
+        close_http_client(http_client)
+      end
+
+      #
+      # Closes an HTTP client so that its next request opens a new connection.
+      #
+      # @param http_client [HTTP::Client]
+      #
+      def self.close_http_client(http_client)
+        http_client.close
+      rescue StandardError
+        # Ignored
+      end
+
       #
       # Performs a case-insensitive header lookup that works with both
       # case-insensitive header containers (e.g. `HTTP::Headers`) and plain
@@ -331,6 +376,10 @@ module LaunchDarkly
             status = response.status.code
             response_headers = response.headers.to_h.transform_keys(&:downcase)
 
+            if status >= 400 || status == 304
+              LaunchDarkly::Impl::DataSystem.discard_response_body(response, @http_client, @config.logger)
+            end
+
             if status >= 400
               return LaunchDarkly::Result.fail(
                 "HTTP error #{status}",
@@ -359,6 +408,8 @@ module LaunchDarkly
           rescue JSON::ParserError => e
             LaunchDarkly::Result.fail("Failed to parse JSON: #{e.message}", e, response_headers)
           rescue => e
+            # The body of the response can be partly read. Close the connection so that the next request opens a new one.
+            LaunchDarkly::Impl::DataSystem.close_http_client(@http_client)
             LaunchDarkly::Result.fail("Network error: #{e.message}", e)
           end
         end
@@ -419,6 +470,10 @@ module LaunchDarkly
             status = response.status.code
             response_headers = response.headers.to_h.transform_keys(&:downcase)
 
+            if status >= 400 || status == 304
+              LaunchDarkly::Impl::DataSystem.discard_response_body(response, @http_client, @config.logger)
+            end
+
             if status >= 400
               return LaunchDarkly::Result.fail(
                 "HTTP error #{status}",
@@ -447,6 +502,8 @@ module LaunchDarkly
           rescue JSON::ParserError => e
             LaunchDarkly::Result.fail("Failed to parse JSON: #{e.message}", e, response_headers)
           rescue => e
+            # The body of the response can be partly read. Close the connection so that the next request opens a new one.
+            LaunchDarkly::Impl::DataSystem.close_http_client(@http_client)
             LaunchDarkly::Result.fail("Network error: #{e.message}", e)
           end
         end
