@@ -947,6 +947,206 @@ module LaunchDarkly
             expect(persistent.disable_cache_called_count).to eq(2)
           end
         end
+
+        describe "slow persistent store writes" do
+          # A persistent store whose writes block until the spec releases them, like a write to a
+          # slow or throttled database.
+          class BlockingPersistentStore < StubPersistentStore
+            attr_reader :write_started, :unreleased_writes
+
+            def initialize
+              super
+              @unreleased_writes = Concurrent::AtomicFixnum.new(0)
+              hold
+            end
+
+            # Makes the following writes block until release.
+            def hold
+              @write_started = Concurrent::Event.new
+              @release = Concurrent::Event.new
+            end
+
+            def release
+              @release.set
+            end
+
+            def init(all_data)
+              block_write
+              super
+            end
+
+            def upsert(kind, item)
+              block_write
+              super
+            end
+
+            # Store#apply catches the error that a timeout raises, so the counter records the
+            # timeout where the spec can see it.
+            private def block_write
+              @write_started.set
+              return if @release.wait(5)
+
+              @unreleased_writes.increment
+              raise "write was never released"
+            end
+          end
+
+          let(:persistent_store) { BlockingPersistentStore.new }
+
+          before do
+            subject.with_persistence(persistent_store, true, nil)
+          end
+
+          # Threads that a spec starts. The after hook joins them, so no thread outlives its spec.
+          let(:threads) { [] }
+
+          after do
+            persistent_store.release
+            threads.each { |thread| expect(thread.join(2)).not_to be_nil, "a spec thread did not finish" }
+            expect(persistent_store.unreleased_writes.value).to eq(0), "a persistent write timed out before release"
+          end
+
+          def start_thread(&block)
+            thread = Thread.new(&block)
+            threads << thread
+            thread
+          end
+
+          def change_set(intent_code, version)
+            change = LaunchDarkly::Interfaces::DataSystem::Change.new(
+              action: LaunchDarkly::Interfaces::DataSystem::ChangeType::PUT,
+              kind: LaunchDarkly::Interfaces::DataSystem::ObjectKind::FLAG,
+              key: flag_key,
+              version: version,
+              object: flag_data.merge(version: version)
+            )
+            LaunchDarkly::Interfaces::DataSystem::ChangeSet.new(
+              intent_code: intent_code,
+              changes: [change],
+              selector: LaunchDarkly::Interfaces::DataSystem::Selector.new(state: "p:#{version}", version: version)
+            )
+          end
+
+          let(:full) { LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_FULL }
+          let(:delta) { LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_CHANGES }
+
+          # Reads from another thread, as an evaluation does, and fails if any read waits. Returns
+          # the flag version from get and all, the selector version and initialized?.
+          def read_without_waiting
+            reader = start_thread do
+              {
+                get: subject.get(FEATURES, flag_key)&.version,
+                all: subject.all(FEATURES)[flag_key]&.version,
+                selector: subject.selector.version,
+                initialized: subject.initialized?,
+              }
+            end
+            expect(reader.join(1)).not_to be_nil, "a read waited for the persistent store write"
+            reader.value
+          end
+
+          def reads_at(version)
+            { get: version, all: version, selector: version, initialized: true }
+          end
+
+          # Applies a full data set at version 1, and makes the next persistent write block.
+          def apply_initial_data
+            persistent_store.release
+            expect(subject.apply(change_set(full, 1), true)).to be true
+            persistent_store.reset_tracking
+            persistent_store.hold
+          end
+
+          it "serves a full data set to readers while its persistent write is in progress" do
+            writer = start_thread { subject.apply(change_set(full, 1), true) }
+            expect(persistent_store.write_started.wait(2)).to be true
+
+            expect(read_without_waiting).to eq(reads_at(1))
+
+            persistent_store.release
+            expect(writer.value).to be true
+            expect(persistent_store.get(FEATURES, flag_key)[:version]).to eq(1)
+          end
+
+          it "serves a delta to readers while its persistent write is in progress" do
+            apply_initial_data
+
+            writer = start_thread { subject.apply(change_set(delta, 2), true) }
+            expect(persistent_store.write_started.wait(2)).to be true
+
+            expect(read_without_waiting).to eq(reads_at(2))
+
+            persistent_store.release
+            expect(writer.value).to be true
+            expect(persistent_store.upsert_calls).to eq([[FEATURES, flag_key.to_s, 2]])
+          end
+
+          it "serves readers while a recovery commit writes to the persistent store" do
+            apply_initial_data
+
+            committer = start_thread { subject.commit }
+            expect(persistent_store.write_started.wait(2)).to be true
+
+            expect(read_without_waiting).to eq(reads_at(1))
+
+            persistent_store.release
+            expect(committer.value).to be_nil
+            expect(persistent_store.init_called_count).to eq(1)
+          end
+
+          it "applies a later changeset only after the earlier one's persistent write finishes" do
+            first = start_thread { subject.apply(change_set(full, 1), true) }
+            expect(persistent_store.write_started.wait(2)).to be true
+
+            second = start_thread { subject.apply(change_set(delta, 2), true) }
+            expect(second.join(0.2)).to be_nil
+            expect(read_without_waiting).to eq(reads_at(1))
+
+            persistent_store.release
+            expect(first.value).to be true
+            expect(second.value).to be true
+            expect(read_without_waiting).to eq(reads_at(2))
+            expect(persistent_store.upsert_calls).to eq([[FEATURES, flag_key.to_s, 2]])
+            expect(persistent_store.get(FEATURES, flag_key)[:version]).to eq(2)
+          end
+
+          it "publishes the active store and the selector from a full data set together" do
+            persistent_store.release
+            read_state = subject.instance_variable_get(:@read_state)
+            published = []
+            allow(read_state).to receive(:update).and_wrap_original do |original, &block|
+              original.call(&block).tap { |state| published << state }
+            end
+
+            expect(subject.apply(change_set(full, 1), true)).to be true
+
+            # One write replaces both fields, so no reader can see one field from before the full
+            # data set and the other field from after it.
+            expect(published.length).to eq(1)
+            expect(published[0]).to be_frozen
+            expect(published[0].active_store).to be(subject.instance_variable_get(:@memory_store))
+            expect(published[0].selector.version).to eq(1)
+            expect(subject.get_active_store).to be(published[0].active_store)
+            expect(subject.selector).to be(published[0].selector)
+          end
+
+          it "applies a changeset only after a recovery commit's persistent write finishes" do
+            apply_initial_data
+
+            committer = start_thread { subject.commit }
+            expect(persistent_store.write_started.wait(2)).to be true
+
+            writer = start_thread { subject.apply(change_set(delta, 2), true) }
+            expect(writer.join(0.2)).to be_nil
+            expect(read_without_waiting).to eq(reads_at(1))
+
+            persistent_store.release
+            expect(committer.value).to be_nil
+            expect(writer.value).to be true
+            expect(persistent_store.upsert_calls).to eq([[FEATURES, flag_key.to_s, 2]])
+            expect(persistent_store.get(FEATURES, flag_key)[:version]).to eq(2)
+          end
+        end
       end
     end
   end

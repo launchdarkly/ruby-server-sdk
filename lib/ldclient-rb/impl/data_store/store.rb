@@ -22,6 +22,11 @@ module LaunchDarkly
       class Store
         include LaunchDarkly::Interfaces::DataSystem::SelectorStore
 
+        # The values that readers use without @lock. Each instance is frozen. Writers replace the
+        # whole instance.
+        ReadState = Struct.new(:active_store, :selector, :status_provider, keyword_init: true)
+        private_constant :ReadState
+
         #
         # Initialize a new Store.
         #
@@ -32,7 +37,6 @@ module LaunchDarkly
         def initialize(flag_change_broadcaster, change_set_broadcaster, logger)
           @logger = logger
           @persistent_store = nil
-          @persistent_store_status_provider = nil
           @persistent_store_writable = false
 
           # Source of truth for flag evaluations once initialized
@@ -53,13 +57,27 @@ module LaunchDarkly
           # True if the data in the memory store may be persisted to the persistent store
           @persist = false
 
-          # Points to the active store. Swapped upon initialization.
-          @active_store = @memory_store
+          # The values that readers use without @lock: the active store, the selector and the
+          # status provider. The active store starts as the memory store, and initialization
+          # swaps it.
+          @read_state = Concurrent::AtomicReference.new(
+            ReadState.new(
+              active_store: @memory_store,
+              selector: LaunchDarkly::Interfaces::DataSystem::Selector.no_selector,
+              status_provider: nil
+            ).freeze
+          )
 
-          # Identifies the current data
-          @selector = LaunchDarkly::Interfaces::DataSystem::Selector.no_selector
-
-          # Thread synchronization
+          # Serializes writers: apply, commit, with_persistence, set_external_dependencies and
+          # close. apply and commit hold it across the persistent store write, so changesets and
+          # their writes happen in the order they arrive.
+          #
+          # Readers do not take this lock, so an evaluation never waits for a persistent store
+          # write. A reader gets the frozen ReadState from @read_state once and reads its fields.
+          # A writer builds a new ReadState and sets it. A writer never changes a ReadState in
+          # place. Thus a reader never sees a new active store with an old selector. The atomic
+          # reference also makes each new ReadState visible to readers on other threads. The
+          # memory store has its own lock for item reads.
           @lock = Mutex.new
         end
 
@@ -75,10 +93,9 @@ module LaunchDarkly
           @lock.synchronize do
             @persistent_store = persistent_store
             @persistent_store_writable = writable
-            @persistent_store_status_provider = status_provider
 
             # Initially use persistent store as active until memory store has data
-            @active_store = persistent_store
+            update_read_state(active_store: persistent_store, status_provider: status_provider)
           end
 
           self
@@ -86,9 +103,7 @@ module LaunchDarkly
 
         # (see LaunchDarkly::Interfaces::DataSystem::SelectorStore#selector)
         def selector
-          @lock.synchronize do
-            @selector
-          end
+          @read_state.get.selector
         end
 
         #
@@ -172,9 +187,7 @@ module LaunchDarkly
         # @return [LaunchDarkly::Interfaces::FeatureStore] The active store (memory or persistent)
         #
         def get_active_store
-          @lock.synchronize do
-            @active_store
-          end
+          @read_state.get.active_store
         end
 
         #
@@ -231,9 +244,7 @@ module LaunchDarkly
         # @return [LaunchDarkly::Impl::DataStore::StatusProviderV2, nil] The data store status provider for the persistent store, if configured
         #
         def get_data_store_status_provider
-          @lock.synchronize do
-            @persistent_store_status_provider
-          end
+          @read_state.get.status_provider
         end
 
         #
@@ -260,12 +271,12 @@ module LaunchDarkly
           # Update dependency tracker
           reset_dependency_tracker(collections)
 
-          # Update state
+          # Update state. Switch to the memory store as active, together with the new selector.
           @persist = persist
-          @selector = selector || LaunchDarkly::Interfaces::DataSystem::Selector.no_selector
-
-          # Switch to memory store as active
-          @active_store = @memory_store
+          update_read_state(
+            active_store: @memory_store,
+            selector: selector || LaunchDarkly::Interfaces::DataSystem::Selector.no_selector
+          )
 
           # In-memory store is now authoritative. Disable the persistent-store cache
           # so we don't hold a duplicate copy of every flag. Done before the
@@ -311,7 +322,7 @@ module LaunchDarkly
 
           # Update state
           @persist = persist
-          @selector = selector || LaunchDarkly::Interfaces::DataSystem::Selector.no_selector
+          update_read_state(selector: selector || LaunchDarkly::Interfaces::DataSystem::Selector.no_selector)
 
           if should_persist?
             collections.each do |kind, kind_data|
@@ -325,6 +336,18 @@ module LaunchDarkly
           send_change_events(affected_items) unless affected_items.empty?
 
           true
+        end
+
+        #
+        # Replaces the read state with a copy that has the given fields changed. The caller holds
+        # @lock. The update is a compare-and-set, so a change from a caller without @lock cannot
+        # silently replace this one.
+        #
+        # @param changes [Hash] fields of ReadState to change
+        # @return [void]
+        #
+        private def update_read_state(**changes)
+          @read_state.update { |state| ReadState.new(**state.to_h, **changes).freeze }
         end
 
         #
