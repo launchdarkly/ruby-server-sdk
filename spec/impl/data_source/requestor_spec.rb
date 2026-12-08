@@ -58,6 +58,29 @@ module LaunchDarkly
       end
     end
 
+    it "does not wait for a body after a 304 response with a Content-Length" do
+      expected_data = DataSetBuilder.new.flag(FlagBuilder.new("x").build)
+      body = expected_data.to_json
+      responses = [
+        "HTTP/1.1 200 OK\r\nETag: \"a\"\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}",
+        # A 304 response has no body. Its Content-Length can give the size of the unchanged payload.
+        "HTTP/1.1 304 Not Modified\r\nETag: \"a\"\r\nContent-Length: #{body.bytesize}\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nETag: \"a\"\r\nContent-Length: #{body.bytesize}\r\n\r\n#{body}",
+      ]
+      with_raw_server(responses) do |server|
+        with_requestor(server.base_uri, read_timeout: 5, logger: $null_log) do |requestor|
+          started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+          results = Array.new(3) { requestor.request_all_data }
+          elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+
+          expect(results).to all(eq expected_data.to_store_data)
+          expect(server.request_count).to eq(3)
+          # Reading the body waits for the read timeout.
+          expect(elapsed).to be < 2
+        end
+      end
+    end
+
     describe "request_all_flags", flaky: true do
       it "uses expected URI and headers" do
         with_server do |server|

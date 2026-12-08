@@ -86,15 +86,18 @@ module LaunchDarkly
           status = response.status.code
           # The persistent connection can be reused only after the body is fully read.
           # If reading the body fails, close the connection so that the next request opens a new one.
-          begin
-            body = response.to_s
-          rescue StandardError
+          # A 304 response has no body, but its Content-Length can give the size of the unchanged payload.
+          # The HTTP client then waits for that many bytes until the read times out, so do not read the body.
+          if status == 304 && response.content_length.to_i > 0
+            close_http_client
+            body = ""
+          else
             begin
-              @http_client.close
+              body = response.to_s
             rescue StandardError
-              # Ignored
+              close_http_client
+              raise
             end
-            raise
           end
           @config.logger.debug { "[LDClient] Got response from uri: #{uri}\n\tstatus code: #{status}\n\theaders: #{response.headers.to_h}\n\tbody: #{body}" }
           commit_cache = -> {}
@@ -110,6 +113,12 @@ module LaunchDarkly
             commit_cache = -> { @cache.write(uri, CacheEntry.new(etag, body)) } unless etag.nil?
           end
           [body, response.headers, commit_cache]
+        end
+
+        def close_http_client
+          @http_client.close
+        rescue StandardError
+          # Ignored
         end
 
         def fix_encoding(body, content_type)
