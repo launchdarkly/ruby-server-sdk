@@ -50,6 +50,32 @@ module LaunchDarkly
         expect(sort(data)[features].to_a).to eq([[:prereq, prereq], [:dependent, dependent]])
       end
 
+      it "orders prerequisites first when the collection uses symbol keys" do
+        data = {
+          features => {
+            a: { key: "a", prerequisites: [{ key: "b" }] },
+            c: { key: "c" },
+            b: { key: "b", prerequisites: [{ key: "c" }] },
+          },
+          segments => {},
+        }
+
+        expect(sort(data)[features].keys).to eq(%i[c b a])
+      end
+
+      it "orders prerequisites first when the collection uses string keys" do
+        data = {
+          features => {
+            "a" => { key: "a", prerequisites: [{ key: "b" }] },
+            "c" => { key: "c" },
+            "b" => { key: "b", prerequisites: [{ key: "c" }] },
+          },
+          segments => {},
+        }
+
+        expect(sort(data)[features].keys).to eq(%w[c b a])
+      end
+
       it "sorts a collection keyed by strings" do
         data = { features => { "a" => { key: "a" }, "b" => { key: "b" } }, segments => {} }
 
