@@ -225,6 +225,27 @@ module LaunchDarkly
               end
             end
 
+            it "does not wait for a body after a 304 response with a Content-Length" do
+              # A 304 response has no body. Its Content-Length can give the size of the unchanged payload.
+              not_modified = "HTTP/1.1 304 Not Modified\r\nETag: \"a\"\r\nContent-Length: 1000\r\n\r\n"
+              with_raw_server([raw_ok_response, not_modified, raw_ok_response]) do |server|
+                requester = described_class.new("sdk_key", HttpConfigOptions.new(base_uri: server.base_uri, read_timeout: 5),
+                                                Config.new(logger: logger))
+                begin
+                  started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+                  results = Array.new(3) { requester.fetch(nil) }
+                  elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+
+                  expect(results.map(&:error)).to eq([nil, nil, nil])
+                  expect(server.request_count).to eq(3)
+                  # Reading the body waits for the read timeout.
+                  expect(elapsed).to be < 2
+                ensure
+                  requester.stop
+                end
+              end
+            end
+
             it "logs a warning and recovers when reading an error response body fails" do
               results = fetch_each_raw([truncated_response(503), raw_ok_response])
 

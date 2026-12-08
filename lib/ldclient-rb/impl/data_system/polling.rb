@@ -42,24 +42,27 @@ module LaunchDarkly
       # The largest response body that discard_response_body reads to keep the connection.
       # A larger body costs more to read than a new connection costs to open.
       # The value is the same as the limit that http.rb 6.x uses before it reuses a connection.
-      # With this value, http.rb 4.x, 5.x and 6.x keep or close a connection for the same body sizes.
       MAX_DISCARDED_BODY_BYTES = 1_048_576
 
       #
       # Reads and discards the body of a response that is returned without being parsed.
       # The persistent connection can be reused only after the body is fully read.
       # The body is read in chunks, and no chunk is kept.
-      # If the body is larger than MAX_DISCARDED_BODY_BYTES, or if reading it fails,
+      # If the body is longer than MAX_DISCARDED_BODY_BYTES, or if reading it fails,
       # the connection is closed so that the next request opens a new one.
+      # The connection is also closed after a 304 response that has a Content-Length.
       #
       # @param response [HTTP::Response]
       # @param http_client [HTTP::Client]
       # @param logger [Logger]
       #
       def self.discard_response_body(response, http_client, logger)
-        content_length = response.content_length
-        return close_http_client(http_client) if content_length && content_length > MAX_DISCARDED_BODY_BYTES
+        # A 304 response has no body, but its Content-Length can give the size of the unchanged payload.
+        # The HTTP client then waits for that many bytes until the read times out. Do not read the body.
+        # MAX_DISCARDED_BODY_BYTES does not apply: the server sends no bytes, so a read waits for any length.
+        return close_http_client(http_client) if response.status.code == 304 && response.content_length.to_i > 0
 
+        # Count the bytes that are read. The Content-Length of a response can be missing or wrong.
         bytes_read = 0
         response.body.each do |chunk|
           bytes_read += chunk.bytesize

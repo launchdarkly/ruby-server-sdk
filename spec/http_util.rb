@@ -150,6 +150,7 @@ class RawHTTPServer
     @responses = responses
     @lock = Mutex.new
     @request_count = 0
+    @connection_count = 0
     @sockets = []
     @server = TCPServer.new("127.0.0.1", 0)
     @thread = Thread.new { accept_connections }
@@ -161,6 +162,10 @@ class RawHTTPServer
 
   def request_count
     @lock.synchronize { @request_count }
+  end
+
+  def connection_count
+    @lock.synchronize { @connection_count }
   end
 
   def stop
@@ -179,7 +184,10 @@ class RawHTTPServer
   def accept_connections
     loop do
       socket = @server.accept
-      @lock.synchronize { @sockets << socket }
+      @lock.synchronize do
+        @sockets << socket
+        @connection_count += 1
+      end
       Thread.new { serve(socket) }
     end
   end
