@@ -35,20 +35,34 @@ module LaunchDarkly
         items_out = {}
         until remaining_items.empty?
           # pick a random item that hasn't been updated yet
-          _, item = remaining_items.first
-          self.add_with_dependencies_first(item, dependency_fn, remaining_items, items_out)
+          item_key, item = remaining_items.first
+          self.add_with_dependencies_first(item_key, item, dependency_fn, remaining_items, items_out)
         end
         items_out
       end
 
-      def self.add_with_dependencies_first(item, dependency_fn, remaining_items, items_out)
-        item_key = item[:key].to_sym
+      #
+      # Items are tracked by their key in the input hash, not by the item's own :key, so every
+      # call removes an entry from remaining_items even when the two differ. This matches the
+      # Go and Java SDKs, which also key the output by the collection key.
+      #
+      def self.add_with_dependencies_first(item_key, item, dependency_fn, remaining_items, items_out)
         remaining_items.delete(item_key)  # we won't need to visit this item again
         dependency_fn.call(item).each do |dep_key|
-          dep_item = remaining_items[dep_key.to_sym]
-          self.add_with_dependencies_first(dep_item, dependency_fn, remaining_items, items_out) unless dep_item.nil?
+          found_key = self.remaining_key_for(dep_key, remaining_items)
+          next if found_key.nil?
+          self.add_with_dependencies_first(found_key, remaining_items[found_key], dependency_fn, remaining_items, items_out)
         end
         items_out[item_key] = item
+      end
+
+      #
+      # Returns the key in remaining_items that matches dep_key, or nil if no key matches.
+      # The SDK keys collections by symbols, but custom code can key them by strings.
+      # This method tries the key as given first. Then it tries the symbol form and the string form.
+      #
+      def self.remaining_key_for(dep_key, remaining_items)
+        [dep_key, dep_key.to_sym, dep_key.to_s].detect { |k| remaining_items.key?(k) }
       end
     end
   end
