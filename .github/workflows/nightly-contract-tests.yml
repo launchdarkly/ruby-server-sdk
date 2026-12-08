@@ -17,8 +17,8 @@ jobs:
     # version runs as its own parallel job. Every SDK's nightly contract tests
     # use the same 180-minute limit on every job.
     #
-    # Expected durations:
-    # - v2: about 65 minutes. The test service declares
+    # Measured durations (2026-12-08):
+    # - v2: about 55 minutes. The test service declares
     #   retry-conformance-fdv1-streaming and retry-conformance-fdv1-polling,
     #   whose tests wait out real 5-minute retry delays and 30-second poll
     #   intervals.
@@ -29,7 +29,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        harness: [v2, v3]
+        include:
+          - harness: v2
+            skip-params: ""
+          # Only the nightly suppresses these; PR CI runs v3 without them.
+          - harness: v3
+            skip-params: "-skip-from=contract-tests/testharness-suppressions-fdv2.txt"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -60,7 +65,7 @@ jobs:
           enable_persistence_tests: true
           token: ${{ secrets.GITHUB_TOKEN }}
           version: ${{ matrix.harness }}
-          extra_params: "-enable-long-running-tests -junit junit/contract-tests-${{ matrix.harness }}.xml"
+          extra_params: "${{ matrix.skip-params }} -enable-long-running-tests -junit junit/contract-tests-${{ matrix.harness }}.xml"
 
       - name: Upload contract test results
         if: always()
