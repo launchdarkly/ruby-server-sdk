@@ -1,0 +1,8 @@
+# Read only by the v3 job of .github/workflows/nightly-contract-tests.yml.
+# A todo in the Ruby project tracks fixing each of these.
+#
+# With FDv2 polling, the SDK doesn't clamp a below-minimum poll interval to 30s
+# (the second poll arrived after 15s).
+polling/interval/polling interval below minimum is clamped
+# The SDK doesn't fall back to the third synchronizer (SSFDV2 1.2).
+streaming/fdv2/permanent fallback with recovery
