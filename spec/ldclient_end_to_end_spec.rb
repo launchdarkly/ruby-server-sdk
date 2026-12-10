@@ -116,14 +116,14 @@ module LaunchDarkly
           poll_server.setup_ok_response("/sdk/poll", fdv2_poll_payload, "application/json")
 
           socket_factory = SocketFactoryFromHash.new({
-            "fake-polling-server" => poll_server.port,
-            "fake-events-server" => events_server.port,
+            "fake-polling-server" => "127.0.0.1",
+            "fake-events-server" => "127.0.0.1",
           })
-          polling = DataSystem.polling_ds_builder.base_uri("http://fake-polling-server").socket_factory(socket_factory)
+          polling = DataSystem.polling_ds_builder.base_uri("http://fake-polling-server:#{poll_server.port}").socket_factory(socket_factory)
           config = test_config(
             data_system: DataSystem.custom.synchronizers([polling]).build,
             send_events: true,
-            events_uri: "http://fake-events-server",
+            events_uri: "http://fake-events-server:#{events_server.port}",
             diagnostic_opt_out: true,
             socket_factory: socket_factory
           )
