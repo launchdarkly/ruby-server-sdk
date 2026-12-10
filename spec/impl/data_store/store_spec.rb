@@ -351,14 +351,78 @@ module LaunchDarkly
             expect(subject.get_active_store.get(FEATURES, flag_key).version).to eq(1)
           end
 
-          it "returns false when the persistent store raises" do
-            persistent_store = StubPersistentStore.new
-            allow(persistent_store).to receive(:init).and_raise(StandardError, "store is down")
-            store = Store.new(flag_change_broadcaster, change_set_broadcaster, logger)
-            store.with_persistence(persistent_store, true, nil)
-            full = LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_FULL
+          context "when a persistent store write fails" do
+            # Deliver each event on the calling thread, so no expectation has to wait.
+            let(:flag_change_broadcaster) { LaunchDarkly::Impl::Broadcaster.new(Concurrent::ImmediateExecutor.new, logger) }
+            let(:change_set_broadcaster) { LaunchDarkly::Impl::Broadcaster.new(Concurrent::ImmediateExecutor.new, logger) }
+            let(:persistent_store) { StubPersistentStore.new }
+            let(:changed_flags) { [] }
+            let(:received_changesets) { [] }
+            let(:full) { LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_FULL }
+            let(:changes) { LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_CHANGES }
 
-            expect(store.apply(flag_change_set(full, flag_data), true)).to be false
+            before do
+              subject.with_persistence(persistent_store, true, nil)
+
+              flags = changed_flags
+              flag_listener = Object.new
+              flag_listener.define_singleton_method(:update) { |flag_change| flags << flag_change.key }
+              flag_change_broadcaster.add_listener(flag_listener)
+
+              change_sets = received_changesets
+              change_set_listener = Object.new
+              change_set_listener.define_singleton_method(:update) { |change_set| change_sets << change_set }
+              change_set_broadcaster.add_listener(change_set_listener)
+            end
+
+            it "applies a full data set and notifies listeners" do
+              allow(persistent_store).to receive(:init).and_raise(StandardError, "store is down")
+
+              expect(subject.apply(flag_change_set(full, flag_data), true)).to be true
+              expect(subject.get(FEATURES, flag_key).version).to eq(1)
+              expect(subject.selector.defined?).to be true
+              expect(changed_flags).to eq([flag_key.to_s])
+              expect(received_changesets.length).to eq(1)
+            end
+
+            it "applies a delta and notifies listeners" do
+              subject.apply(flag_change_set(full, flag_data), true)
+              changed_flags.clear
+              received_changesets.clear
+              allow(persistent_store).to receive(:upsert).and_raise(StandardError, "store is down")
+
+              expect(subject.apply(flag_change_set(changes, flag_data.merge(version: 2)), true)).to be true
+              expect(subject.get(FEATURES, flag_key).version).to eq(2)
+              expect(changed_flags).to eq([flag_key.to_s])
+              expect(received_changesets.length).to eq(1)
+            end
+
+            it "writes the other items of a delta" do
+              subject.apply(flag_change_set(full, flag_data), true)
+              allow(persistent_store).to receive(:upsert).and_wrap_original do |original, kind, item|
+                raise StandardError, "item is too large" if item[:key] == "large-flag"
+
+                original.call(kind, item)
+              end
+              flag_puts = ["large-flag", "other-flag"].map do |key|
+                LaunchDarkly::Interfaces::DataSystem::Change.new(
+                  action: LaunchDarkly::Interfaces::DataSystem::ChangeType::PUT,
+                  kind: LaunchDarkly::Interfaces::DataSystem::ObjectKind::FLAG,
+                  key: key.to_sym,
+                  version: 1,
+                  object: flag_data.merge(key: key)
+                )
+              end
+              change_set = LaunchDarkly::Interfaces::DataSystem::ChangeSet.new(
+                intent_code: changes,
+                changes: flag_puts,
+                selector: LaunchDarkly::Interfaces::DataSystem::Selector.new(state: "p:2", version: 2)
+              )
+
+              expect(subject.apply(change_set, true)).to be true
+              expect(persistent_store.data[FEATURES]).to have_key(:"other-flag")
+              expect(persistent_store.data[FEATURES]).not_to have_key(:"large-flag")
+            end
           end
         end
 
