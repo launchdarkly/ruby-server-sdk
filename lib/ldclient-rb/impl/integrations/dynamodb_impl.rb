@@ -92,11 +92,11 @@ module LaunchDarkly
               requests.push({ delete_request: { key: del_item } })
             end
 
-            # Now set the special key that we check in initialized_internal?
-            inited_item = make_keys_hash(inited_key, inited_key)
-            requests.push({ put_request: { item: inited_item } })
-
             DynamoDBUtil.batch_write_requests(@client, @table_name, requests)
+
+            # Write the $inited marker on its own, after every data batch succeeds. If the marker were part
+            # of the batches, a failed batch could leave it set while data items are missing.
+            @client.put_item({ table_name: @table_name, item: make_keys_hash(inited_key, inited_key) })
 
             @logger.info { "Initialized table #{@table_name} with #{num_items} items" }
           end
@@ -284,16 +284,26 @@ module LaunchDarkly
         end
 
         class DynamoDBUtil
+          # BatchWriteItem accepts at most 25 requests.
+          BATCH_SIZE = 25
+
           #
           # Calls client.batch_write_item as many times as necessary to submit all of the given requests.
           # The requests array is consumed.
           #
+          # DynamoDB returns unprocessed items when it throttles part of a batch. This method does not retry
+          # them. It raises at once, and it does not send the later batches. The caller reports the failure,
+          # and a later full write repairs the store. The AWS client retries a batch that DynamoDB rejects
+          # for exceeding provisioned throughput. If those retries fail, that error propagates.
+          #
           def self.batch_write_requests(client, table, requests)
-            batch_size = 25
-            while true
-              chunk = requests.shift(batch_size)
-              break if chunk.empty?
-              client.batch_write_item({ request_items: { table => chunk } })
+            until requests.empty?
+              batch = requests.shift(BATCH_SIZE)
+              result = client.batch_write_item({ request_items: { table => batch } })
+              unprocessed = result.unprocessed_items && result.unprocessed_items[table]
+              unless unprocessed.nil? || unprocessed.empty?
+                raise "DynamoDB did not process #{unprocessed.length} of #{batch.length} item(s) in a batch write"
+              end
             end
           end
         end
