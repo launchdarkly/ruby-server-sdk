@@ -109,7 +109,8 @@ module LaunchDarkly
       end
 
       def self.to_semver(value)
-        if value.is_a? String
+        # The semantic gem accepts one trailing newline, but the standard does not.
+        if value.is_a?(String) && !value.end_with?("\n")
           for _ in 0..2 do
             begin
               return Semantic::Version.new(value)

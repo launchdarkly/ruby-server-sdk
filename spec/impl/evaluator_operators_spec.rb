@@ -93,6 +93,12 @@ module LaunchDarkly
           [ :semVerGreaterThan, "2.0.0-rc.1", "2.0.0-rc.0", true ],
           [ :semVerLessThan,    "2.0.1", "xbad%ver", false ],
           [ :semVerGreaterThan, "2.0.1", "xbad%ver", false ],
+          [ :semVerEqual,       "1.2.3\n", "1.2.3", false ],
+          [ :semVerEqual,       "1.2.3", "1.2.3\n", false ],
+          [ :semVerEqual,       "1.2\n", "1.2.0", false ],
+          [ :semVerEqual,       "1.2.3-rc1\n", "1.2.3-rc1", false ],
+          [ :semVerEqual,       "\u0661.\u0662.\u0663", "1.2.3", false ],
+          [ :semVerLessThan,    "99999999999999999999999.0.0", "1.0.0", false ],
         ]
 
         operator_tests.each do |params|
