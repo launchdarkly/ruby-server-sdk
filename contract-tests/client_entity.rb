@@ -146,7 +146,6 @@ class ClientEntity
       startWaitTimeMs / 1_000.0)
 
     @listeners = ListenerRegistry.new(@client.flag_tracker)
-    @parent_components = []
   end
 
   def initialized?
@@ -274,48 +273,20 @@ class ClientEntity
   end
 
   #
-  # Simulates a fork: the client re-initializes as it does in a child process, in this process.
-  #
-  # After a real fork, the components from before postfork keep running in the parent process, and
-  # the child has none of their threads. Here they keep running in this process. The client does
-  # not stop them, so this entity stops them when it closes.
-  #
-  # Listeners of a parent process do not exist in a child, so this entity removes them. New listeners
-  # go on the flag tracker of the new data system.
+  # Re-initializes the client in a forked child process. Call this method only in the child that
+  # ForkedClient makes. The listeners of the parent process are on the flag tracker of the
+  # inherited data system, which no longer runs. New listeners go on the flag tracker of the new
+  # data system.
   #
   def postfork
-    @listeners.close_all
-    @parent_components << [:@data_system, :@event_processor, :@big_segment_store_manager].map do |name|
-      @client.instance_variable_get(name)
-    end
     @client.postfork
     @listeners = ListenerRegistry.new(@client.flag_tracker)
   end
 
   def close
-    begin
-      @listeners.close_all
-    ensure
-      @client.close
-    end
-  ensure
-    @parent_components.flatten.compact.each { |component| stop_parent_component(component) }
+    @listeners.close_all
+    @client.close
     @log.info("Test ended")
-  end
-
-  #
-  # Stops a component from before postfork. The old and new big segment store managers share the
-  # big segment store, and the client already stopped it. Thus only the poll task of an old manager
-  # stops here.
-  #
-  private def stop_parent_component(component)
-    if component.is_a?(LaunchDarkly::Impl::BigSegmentStoreManager)
-      component.instance_variable_get(:@poll_worker)&.stop
-    else
-      component.stop
-    end
-  rescue => e
-    @log.warn("Couldn't stop a component from before postfork: #{e.message}")
   end
 
   #
