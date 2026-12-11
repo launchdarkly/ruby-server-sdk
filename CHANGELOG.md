@@ -2,6 +2,24 @@
 
 All notable changes to the LaunchDarkly Ruby SDK will be documented in this file. This project adheres to [Semantic Versioning](http://semver.org).
 
+## [8.20.2](https://github.com/launchdarkly/ruby-server-sdk/compare/8.20.1...8.20.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* cache polling ETags only for accepted payloads ([#515](https://github.com/launchdarkly/ruby-server-sdk/issues/515)) ([c0d19d3](https://github.com/launchdarkly/ruby-server-sdk/commit/c0d19d35280247a31e3d4007630f8b04b9b33719))
+* Fetch fresh flag data after polling rejects a malformed payload ([#519](https://github.com/launchdarkly/ruby-server-sdk/issues/519)) ([fc835f9](https://github.com/launchdarkly/ruby-server-sdk/commit/fc835f95c4dc2957bfc8886c85730f08bb1533ef))
+* Prevent a failed event delivery from causing the next batch's first attempt to fail ([0bece02](https://github.com/launchdarkly/ruby-server-sdk/commit/0bece0253d37b389c2192a132e4b38bf9d004d88))
+* Prevent a hang when a stored item's key differs from its map key ([#531](https://github.com/launchdarkly/ruby-server-sdk/issues/531)) ([980ccf3](https://github.com/launchdarkly/ruby-server-sdk/commit/980ccf34bf57251fce501eb0243a972f9cff0fec))
+* Prevent dropped event batches when reading the response body fails ([0bece02](https://github.com/launchdarkly/ruby-server-sdk/commit/0bece0253d37b389c2192a132e4b38bf9d004d88))
+* Prevent slow persistent store writes from blocking flag evaluations ([#535](https://github.com/launchdarkly/ruby-server-sdk/issues/535)) ([86adb59](https://github.com/launchdarkly/ruby-server-sdk/commit/86adb593a12ad2c8dd9276c69502d8762d3e8e51))
+* Prevent the FDv2 polling synchronizer from polling again after stop ([#528](https://github.com/launchdarkly/ruby-server-sdk/issues/528)) ([2797360](https://github.com/launchdarkly/ruby-server-sdk/commit/279736025866d6e90a63fe263f9bb9ed7e1c1da6))
+* Prevent the file data source from missing a file change made during startup ([#497](https://github.com/launchdarkly/ruby-server-sdk/issues/497)) ([3c12485](https://github.com/launchdarkly/ruby-server-sdk/commit/3c12485eab047ddd80718ad03cc12b6e5d62437c))
+* Read the polling response body before reusing the persistent connection ([#534](https://github.com/launchdarkly/ruby-server-sdk/issues/534)) ([f37718d](https://github.com/launchdarkly/ruby-server-sdk/commit/f37718d2b4dcb052c090ad38c8e8bc1ad0981385))
+* Report DynamoDB writes that DynamoDB throttles instead of dropping them ([#532](https://github.com/launchdarkly/ruby-server-sdk/issues/532)) ([60b4774](https://github.com/launchdarkly/ruby-server-sdk/commit/60b47741aa71f698a983af840b34c4543d175f8a))
+* Rewrite the persistent store after it recovers from an outage ([#530](https://github.com/launchdarkly/ruby-server-sdk/issues/530)) ([459b184](https://github.com/launchdarkly/ruby-server-sdk/commit/459b184c01ea0558a1da28021bc3be738a2177e1))
+* Stop reporting the data source as valid when the store rejects FDv2 data ([#518](https://github.com/launchdarkly/ruby-server-sdk/issues/518)) ([a676dbb](https://github.com/launchdarkly/ruby-server-sdk/commit/a676dbbdf9a8da1420817b9950bb7ce4ccec1c75))
+
 ## [8.20.1](https://github.com/launchdarkly/ruby-server-sdk/compare/8.20.0...8.20.1) (2026-11-20)
 
 
