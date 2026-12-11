@@ -121,6 +121,17 @@ module LaunchDarkly
           expect(test_segment_match(segment, user_context)).to be false
         end
 
+        it "doesn't match context with zero rollout if the context does not have the rollout context kind" do
+          seg_clause = Clauses.match_context(user_context, :email)
+          seg_rule = {
+            clauses: [seg_clause ],
+            weight: 0,
+            rolloutContextKind: 'org',
+          }
+          segment = SegmentBuilder.new('segkey').rule(seg_rule).build
+          expect(test_segment_match(segment, user_context)).to be false
+        end
+
         it "matches context with multiple clauses" do
           seg_clause_1 = Clauses.match_context(user_context, :email)
           seg_clause_2 = Clauses.match_context(user_context, :name)
