@@ -22,11 +22,14 @@ module LaunchDarkly
 
           seed = rollout.seed
           bucket = bucket_context(context, rollout.context_kind, flag.key, bucket_by, flag.salt, seed) # may not be present
+          # The bucket is nil if the context does not have the rollout's context kind.
+          # In that case, the bucket value is 0 and the context is not in the experiment.
           in_experiment = rollout_is_experiment && !bucket.nil?
+          bucket ||= 0.0
           sum = 0
           variations.each do |variate|
             sum += variate.weight.to_f / 100000.0
-            if bucket.nil? || bucket < sum
+            if bucket < sum
               return variate.variation, in_experiment && !variate.untracked
             end
           end
