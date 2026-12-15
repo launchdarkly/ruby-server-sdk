@@ -6,4 +6,4 @@ The API documentation for the most recent SDK release is hosted on [GitHub Pages
 
 Source code and readme: [GitHub](https://github.com/launchdarkly/ruby-server-sdk)
 
-SDK reference guide: [docs.launchdarkly.com](https://docs.launchdarkly.com/sdk/server-side/ruby)
+SDK reference guide: [docs.launchdarkly.com](https://launchdarkly.com/docs/sdk/server-side/ruby?utm_source=github&utm_medium=sdk_readme&utm_campaign=devrel&utm_term=ruby_server_sdk&utm_content=ruby_server_sdk_docs)
