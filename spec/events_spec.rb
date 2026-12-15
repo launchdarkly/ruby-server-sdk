@@ -602,6 +602,58 @@ module LaunchDarkly
         end
       end
 
+      it "sampled out do not suppress the index event for the context" do
+        with_processor_and_sender(default_config, starting_timestamp) do |ep, sender|
+          flag = LaunchDarkly::Impl::Model::FeatureFlag.new({key: "flagkey", variations: [true, false], samplingRatio: 0})
+          event = LaunchDarkly::Impl::MigrationOpEvent.new(
+            starting_timestamp+1,
+            context,
+            flag.key,
+            flag,
+            LaunchDarkly::Migrations::OP_READ,
+            LaunchDarkly::Migrations::STAGE_OFF,
+            EvaluationDetail.new(true, 0, EvaluationReason.off),
+            Set.new,
+            nil,
+            nil,
+            Set.new,
+            {}
+          )
+          ep.record_migration_op_event(event)
+          ep.record_custom_event(context, 'eventkey', { thing: 'stuff' })
+
+          output = flush_and_get_events(ep, sender)
+          expect(output.map { |e| e[:kind] }).to eq(['index', 'custom'])
+          expect(output[0]).to eq(index_event(default_config, context))
+        end
+      end
+
+      it "do not mark their context as seen" do
+        with_processor_and_sender(default_config, starting_timestamp) do |ep, sender|
+          flag = LaunchDarkly::Impl::Model::FeatureFlag.new({key: "flagkey", variations: [true, false]})
+          event = LaunchDarkly::Impl::MigrationOpEvent.new(
+            starting_timestamp+1,
+            context,
+            flag.key,
+            flag,
+            LaunchDarkly::Migrations::OP_READ,
+            LaunchDarkly::Migrations::STAGE_OFF,
+            EvaluationDetail.new(true, 0, EvaluationReason.off),
+            Set.new,
+            nil,
+            nil,
+            Set.new,
+            {}
+          )
+          ep.record_migration_op_event(event)
+          ep.record_custom_event(context, 'eventkey', { thing: 'stuff' })
+
+          output = flush_and_get_events(ep, sender)
+          expect(output.map { |e| e[:kind] }).to eq(['migration_op', 'index', 'custom'])
+          expect(output[1]).to eq(index_event(default_config, context))
+        end
+      end
+
       it "reports invoked" do
         with_processor_and_sender(default_config, starting_timestamp) do |ep, sender|
           event = LaunchDarkly::Impl::MigrationOpEvent.new(
