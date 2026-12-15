@@ -530,7 +530,7 @@ module LaunchDarkly
       end
     end
 
-    it "stops posting events after unrecoverable error" do
+    it "skips delivery during the cooldown after an unexpected error" do
       with_processor_and_sender(default_config, starting_timestamp) do |ep, sender|
         sender.result = Impl::EventSenderResult.new(false, true, nil)
         ep.record_identify_event(context)

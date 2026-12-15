@@ -40,6 +40,7 @@ get '/' do
       'event-gzip',
       'optional-event-gzip',
       'diagnostic-events',
+      'event-delivery-cooldown',
       'event-sampling',
       'context-comparison',
       'polling-gzip',
