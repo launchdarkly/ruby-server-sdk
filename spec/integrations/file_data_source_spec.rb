@@ -428,6 +428,37 @@ EOF
           end
         end
 
+        it "does not apply a change queued before the initial fetch after it" do
+          file = make_temp_file(flag_only_json)
+          source = Impl::Integrations::FileDataSource.new(logger, paths: [file.path])
+          allow(source).to receive(:start_listener) do
+            source.send(:on_file_change)
+            IO.write(file, segment_only_json)
+            nil
+          end
+
+          updates = []
+          first_received = Concurrent::Event.new
+          second_received = Concurrent::Event.new
+          begin
+            sync_thread = Thread.new do
+              source.sync(no_selector_store) do |update|
+                updates << update
+                (updates.length == 1 ? first_received : second_received).set
+              end
+            end
+            expect(first_received.wait(5)).to eq(true)
+            expect(second_received.wait(0.5)).to eq(false)
+          ensure
+            source.stop
+            sync_thread&.join(2)
+          end
+
+          expect(updates.length).to eq(1)
+          kinds = updates[0].change_set.changes.map(&:kind).uniq
+          expect(kinds).to eq([LaunchDarkly::Interfaces::DataSystem::ObjectKind::SEGMENT])
+        end
+
         def first_sync_update(source)
           updates = []
           sync_thread = Thread.new do
