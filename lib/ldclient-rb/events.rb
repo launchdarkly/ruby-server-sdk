@@ -419,7 +419,7 @@ module LaunchDarkly
     end
 
     def send_and_reset_diagnostics(outbox, diagnostic_event_workers)
-      return if @diagnostic_accumulator.nil?
+      return if @diagnostic_accumulator.nil? || @disabled.value
       dropped_count = outbox.get_and_clear_dropped_count
       event = @diagnostic_accumulator.create_periodic_event_and_reset(dropped_count, @deduplicated_contexts, @events_in_last_batch)
       @deduplicated_contexts = 0
@@ -432,7 +432,8 @@ module LaunchDarkly
       uri = URI(@config.events_uri + "/diagnostic")
       diagnostic_event_workers.post do
         begin
-          @event_sender.send_event_data(event.to_json, "diagnostic event", true)
+          result = @event_sender.send_event_data(event.to_json, "diagnostic event", true)
+          @disabled.value = true if result.must_shutdown
         rescue => e
           Impl::Util.log_exception(@config.logger, "Unexpected error in event processor", e)
         end

@@ -746,8 +746,7 @@ module LaunchDarkly
       let(:default_id) { Impl::DiagnosticAccumulator.create_diagnostic_id('sdk_key') }
       let(:diagnostic_config) { Config.new(diagnostic_opt_out: false, logger: $null_log) }
 
-      def with_diagnostic_processor_and_sender(config)
-        sender = FakeEventSender.new
+      def with_diagnostic_processor_and_sender(config, sender = FakeEventSender.new)
         acc = Impl::DiagnosticAccumulator.new(default_id)
         ep = subject.new("sdk_key", config, nil, acc,
           { diagnostic_recording_interval: 0.2, event_sender: sender })
@@ -815,6 +814,58 @@ module LaunchDarkly
             kind: 'diagnostic',
             deduplicatedUsers: 1,
           })
+        end
+      end
+
+      # Discards any diagnostic payloads that were already posted, then verifies that no more arrive
+      # over several recording intervals (the interval is 0.2 seconds in these tests).
+      def expect_no_more_diagnostics(ep, sender)
+        ep.wait_until_inactive
+        loop do
+          begin
+            sender.diagnostic_payloads.pop(true)
+          rescue ThreadError
+            break # The queue is empty, which is what we want
+          end
+        end
+        sleep(1)
+        expect(sender.diagnostic_payloads.empty?).to be true
+      end
+
+      it "stops posting periodic events after an unrecoverable error on the init event" do
+        sender = FakeEventSender.new
+        sender.result = Impl::EventSenderResult.new(false, true, nil)
+        with_diagnostic_processor_and_sender(diagnostic_config, sender) do |ep, sender|
+          init_event = sender.diagnostic_payloads.pop
+          expect(init_event).to include({ kind: 'diagnostic-init' })
+
+          expect_no_more_diagnostics(ep, sender)
+        end
+      end
+
+      it "stops posting periodic events after an unrecoverable error on a periodic event" do
+        with_diagnostic_processor_and_sender(diagnostic_config) do |ep, sender|
+          sender.diagnostic_payloads.pop
+          ep.wait_until_inactive
+
+          sender.result = Impl::EventSenderResult.new(false, true, nil)
+          periodic_event = sender.diagnostic_payloads.pop
+          expect(periodic_event).to include({ kind: 'diagnostic' })
+
+          expect_no_more_diagnostics(ep, sender)
+        end
+      end
+
+      it "stops posting periodic events after an unrecoverable error on an analytics batch" do
+        with_diagnostic_processor_and_sender(diagnostic_config) do |ep, sender|
+          sender.diagnostic_payloads.pop
+          ep.wait_until_inactive
+
+          sender.result = Impl::EventSenderResult.new(false, true, nil)
+          ep.record_identify_event(context)
+          flush_and_get_events(ep, sender)
+
+          expect_no_more_diagnostics(ep, sender)
         end
       end
     end
