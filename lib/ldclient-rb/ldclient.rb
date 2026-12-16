@@ -333,6 +333,10 @@ module LaunchDarkly
     # change the value, make a copy first. `dup` copies only the top level. Use a deep copy,
     # for example `Marshal.load(Marshal.dump(value))`, if you change nested values.
     #
+    # The SDK keeps a reference to the `default` object until it sends analytics events. Do not
+    # modify `default` after you call this method. If you modify it, the events contain the
+    # changed value.
+    #
     # @param key [String] the unique feature key for the feature flag, as shown
     #   on the LaunchDarkly dashboard
     # @param context [Hash, LDContext] a hash or LDContext instance describing the context requesting the flag
@@ -369,6 +373,10 @@ module LaunchDarkly
     # value, so later evaluations and analytics events use the changed value. If you must
     # change the value, make a copy first. `dup` copies only the top level. Use a deep copy,
     # for example `Marshal.load(Marshal.dump(value))`, if you change nested values.
+    #
+    # The SDK keeps a reference to the `default` object until it sends analytics events. Do not
+    # modify `default` after you call this method. If you modify it, the events contain the
+    # changed value.
     #
     # For more information, see the reference guide on
     # [Evaluation reasons](https://docs.launchdarkly.com/sdk/concepts/evaluation-reasons).
@@ -575,6 +583,9 @@ module LaunchDarkly
     #
     # Note that event delivery is asynchronous, so the event may not actually be sent
     # until later; see {#flush}.
+    #
+    # The SDK keeps a reference to the `data` object until it sends the event. Do not modify
+    # `data` after you call this method. If you modify it, the event contains the changed data.
     #
     # As of this version’s release date, the LaunchDarkly service does not support the `metricValue`
     # parameter. As a result, specifying `metricValue` will not yet produce any different behavior
