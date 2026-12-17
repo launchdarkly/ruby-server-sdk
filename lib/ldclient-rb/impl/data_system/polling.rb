@@ -130,6 +130,9 @@ module LaunchDarkly
 
         attr_reader :name
 
+        # @return [Float] Polling interval in seconds
+        attr_reader :poll_interval
+
         #
         # @param poll_interval [Float] Polling interval in seconds
         # @param requester [Requester] The requester to use for fetching data
