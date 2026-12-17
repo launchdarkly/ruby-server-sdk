@@ -299,27 +299,6 @@
       <pre class="lines">
 
 
-417
-418
-419
-420
-421
-422
-423
-424
-425
-426
-427
-428
-429
-430
-431
-432
-433
-434
-435
-436
-437
 438
 439
 440
@@ -340,10 +319,31 @@
 455
 456
 457
-458</pre>
+458
+459
+460
+461
+462
+463
+464
+465
+466
+467
+468
+469
+470
+471
+472
+473
+474
+475
+476
+477
+478
+479</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/integrations/file_data_source_v2.rb', line 417</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/integrations/file_data_source_v2.rb', line 438</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span><span class='lparen'>(</span><span class='id identifier rubyid_resolved_paths'>resolved_paths</span><span class='comma'>,</span> <span class='id identifier rubyid_interval'>interval</span><span class='comma'>,</span> <span class='id identifier rubyid_on_change_callback'>on_change_callback</span><span class='comma'>,</span> <span class='id identifier rubyid_logger'>logger</span><span class='rparen'>)</span>
   <span class='ivar'>@stopped</span> <span class='op'>=</span> <span class='const'>Concurrent</span><span class='op'>::</span><span class='const'>AtomicBoolean</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='kw'>false</span><span class='rparen'>)</span>
@@ -441,13 +441,13 @@
       <pre class="lines">
 
 
-460
-461
-462
-463</pre>
+481
+482
+483
+484</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/integrations/file_data_source_v2.rb', line 460</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/integrations/file_data_source_v2.rb', line 481</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_stop'>stop</span>
   <span class='ivar'>@stopped</span><span class='period'>.</span><span class='id identifier rubyid_make_true'>make_true</span>
@@ -463,9 +463,9 @@
 </div>
 
       <div id="footer">
-  Generated on Fri Nov 20 19:13:18 2026 by
+  Generated on Thu Dec 17 15:46:53 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.47 (ruby-3.2.11).
 </div>
 
     </div>

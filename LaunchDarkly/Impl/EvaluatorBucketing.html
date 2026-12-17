@@ -352,9 +352,6 @@
       <pre class="lines">
 
 
-54
-55
-56
 57
 58
 59
@@ -373,10 +370,13 @@
 72
 73
 74
-75</pre>
+75
+76
+77
+78</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/evaluator_bucketing.rb', line 54</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/evaluator_bucketing.rb', line 57</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_bucket_context'>bucket_context</span><span class='lparen'>(</span><span class='id identifier rubyid_context'>context</span><span class='comma'>,</span> <span class='id identifier rubyid_context_kind'>context_kind</span><span class='comma'>,</span> <span class='id identifier rubyid_key'>key</span><span class='comma'>,</span> <span class='id identifier rubyid_bucket_by'>bucket_by</span><span class='comma'>,</span> <span class='id identifier rubyid_salt'>salt</span><span class='comma'>,</span> <span class='id identifier rubyid_seed'>seed</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_matched_context'>matched_context</span> <span class='op'>=</span> <span class='id identifier rubyid_context'>context</span><span class='period'>.</span><span class='id identifier rubyid_individual_context'>individual_context</span><span class='lparen'>(</span><span class='id identifier rubyid_context_kind'>context_kind</span> <span class='op'>||</span> <span class='const'><span class='object_link'><a href="../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../LDContext.html" title="LaunchDarkly::LDContext (class)">LDContext</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../LDContext.html#KIND_DEFAULT-constant" title="LaunchDarkly::LDContext::KIND_DEFAULT (constant)">KIND_DEFAULT</a></span></span><span class='rparen'>)</span>
@@ -447,14 +447,14 @@
       <pre class="lines">
 
 
-79
-80
-81
 82
-83</pre>
+83
+84
+85
+86</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/evaluator_bucketing.rb', line 79</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/evaluator_bucketing.rb', line 82</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_bucketable_string_value'>bucketable_string_value</span><span class='lparen'>(</span><span class='id identifier rubyid_value'>value</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='id identifier rubyid_value'>value</span> <span class='kw'>if</span> <span class='id identifier rubyid_value'>value</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span> <span class='const'>String</span>
@@ -614,7 +614,10 @@
 40
 41
 42
-43</pre>
+43
+44
+45
+46</pre>
     </td>
     <td>
       <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/evaluator_bucketing.rb', line 12</span>
@@ -632,11 +635,14 @@
 
     <span class='id identifier rubyid_seed'>seed</span> <span class='op'>=</span> <span class='id identifier rubyid_rollout'>rollout</span><span class='period'>.</span><span class='id identifier rubyid_seed'>seed</span>
     <span class='id identifier rubyid_bucket'>bucket</span> <span class='op'>=</span> <span class='id identifier rubyid_bucket_context'>bucket_context</span><span class='lparen'>(</span><span class='id identifier rubyid_context'>context</span><span class='comma'>,</span> <span class='id identifier rubyid_rollout'>rollout</span><span class='period'>.</span><span class='id identifier rubyid_context_kind'>context_kind</span><span class='comma'>,</span> <span class='id identifier rubyid_flag'>flag</span><span class='period'>.</span><span class='id identifier rubyid_key'>key</span><span class='comma'>,</span> <span class='id identifier rubyid_bucket_by'>bucket_by</span><span class='comma'>,</span> <span class='id identifier rubyid_flag'>flag</span><span class='period'>.</span><span class='id identifier rubyid_salt'>salt</span><span class='comma'>,</span> <span class='id identifier rubyid_seed'>seed</span><span class='rparen'>)</span> <span class='comment'># may not be present
+</span>    <span class='comment'># The bucket is nil if the context does not have the rollout&#39;s context kind.
+</span>    <span class='comment'># In that case, the bucket value is 0 and the context is not in the experiment.
 </span>    <span class='id identifier rubyid_in_experiment'>in_experiment</span> <span class='op'>=</span> <span class='id identifier rubyid_rollout_is_experiment'>rollout_is_experiment</span> <span class='op'>&amp;&amp;</span> <span class='op'>!</span><span class='id identifier rubyid_bucket'>bucket</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>
+    <span class='id identifier rubyid_bucket'>bucket</span> <span class='op'>||=</span> <span class='float'>0.0</span>
     <span class='id identifier rubyid_sum'>sum</span> <span class='op'>=</span> <span class='int'>0</span>
     <span class='id identifier rubyid_variations'>variations</span><span class='period'>.</span><span class='id identifier rubyid_each'>each</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_variate'>variate</span><span class='op'>|</span>
       <span class='id identifier rubyid_sum'>sum</span> <span class='op'>+=</span> <span class='id identifier rubyid_variate'>variate</span><span class='period'>.</span><span class='id identifier rubyid_weight'>weight</span><span class='period'>.</span><span class='id identifier rubyid_to_f'>to_f</span> <span class='op'>/</span> <span class='float'>100000.0</span>
-      <span class='kw'>if</span> <span class='id identifier rubyid_bucket'>bucket</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span> <span class='op'>||</span> <span class='id identifier rubyid_bucket'>bucket</span> <span class='op'>&lt;</span> <span class='id identifier rubyid_sum'>sum</span>
+      <span class='kw'>if</span> <span class='id identifier rubyid_bucket'>bucket</span> <span class='op'>&lt;</span> <span class='id identifier rubyid_sum'>sum</span>
         <span class='kw'>return</span> <span class='id identifier rubyid_variate'>variate</span><span class='period'>.</span><span class='id identifier rubyid_variation'>variation</span><span class='comma'>,</span> <span class='id identifier rubyid_in_experiment'>in_experiment</span> <span class='op'>&amp;&amp;</span> <span class='op'>!</span><span class='id identifier rubyid_variate'>variate</span><span class='period'>.</span><span class='id identifier rubyid_untracked'>untracked</span>
       <span class='kw'>end</span>
     <span class='kw'>end</span>
@@ -661,9 +667,9 @@
 </div>
 
       <div id="footer">
-  Generated on Fri Nov 20 19:13:13 2026 by
+  Generated on Thu Dec 17 15:46:49 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.47 (ruby-3.2.11).
 </div>
 
     </div>

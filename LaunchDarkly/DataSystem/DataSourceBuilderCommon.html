@@ -203,7 +203,7 @@ which is used as the fallback when <span class='object_link'><a href="#base_uri-
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Sets a custom socket factory for HTTP connections.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Sets a custom socket factory for this data source's HTTP connections.</p></div></span>
   
 </li>
 
@@ -353,13 +353,13 @@ that implements the corresponding LaunchDarkly API.</p>
       <pre class="lines">
 
 
-60
-61
-62
-63</pre>
+64
+65
+66
+67</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/data_system/data_source_builder_common.rb', line 60</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/data_system/data_source_builder_common.rb', line 64</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_connect_timeout'>connect_timeout</span><span class='lparen'>(</span><span class='id identifier rubyid_timeout'>timeout</span><span class='rparen'>)</span>
   <span class='ivar'>@connect_timeout</span> <span class='op'>=</span> <span class='id identifier rubyid_timeout'>timeout</span>
@@ -428,13 +428,13 @@ that implements the corresponding LaunchDarkly API.</p>
       <pre class="lines">
 
 
-49
-50
-51
-52</pre>
+53
+54
+55
+56</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/data_system/data_source_builder_common.rb', line 49</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/data_system/data_source_builder_common.rb', line 53</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_read_timeout'>read_timeout</span><span class='lparen'>(</span><span class='id identifier rubyid_timeout'>timeout</span><span class='rparen'>)</span>
   <span class='ivar'>@read_timeout</span> <span class='op'>=</span> <span class='id identifier rubyid_timeout'>timeout</span>
@@ -456,7 +456,10 @@ that implements the corresponding LaunchDarkly API.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Sets a custom socket factory for HTTP connections.</p>
+    <p>Sets a custom socket factory for this data source's HTTP connections.</p>
+<p>The factory must provide the method <code>open(host, port)</code>, as described in
+<span class='object_link'><a href="../Config.html#socket_factory-instance_method" title="LaunchDarkly::Config#socket_factory (method)">Config#socket_factory</a></span>. This data source does not use the
+factory set in <span class='object_link'><a href="../Config.html#socket_factory-instance_method" title="LaunchDarkly::Config#socket_factory (method)">Config#socket_factory</a></span>.</p>
 
   </div>
 </div>
@@ -474,7 +477,7 @@ that implements the corresponding LaunchDarkly API.</p>
       
       
         &mdash;
-        <div class='inline'><p>A socket factory that responds to <code>open</code></p></div>
+        <div class='inline'><p>A socket factory that responds to <code>open(host, port)</code></p></div>
       
     </li>
   
@@ -503,13 +506,13 @@ that implements the corresponding LaunchDarkly API.</p>
       <pre class="lines">
 
 
-38
-39
-40
-41</pre>
+42
+43
+44
+45</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/data_system/data_source_builder_common.rb', line 38</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/data_system/data_source_builder_common.rb', line 42</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_socket_factory'>socket_factory</span><span class='lparen'>(</span><span class='id identifier rubyid_factory'>factory</span><span class='rparen'>)</span>
   <span class='ivar'>@socket_factory</span> <span class='op'>=</span> <span class='id identifier rubyid_factory'>factory</span>
@@ -525,9 +528,9 @@ that implements the corresponding LaunchDarkly API.</p>
 </div>
 
       <div id="footer">
-  Generated on Fri Nov 20 19:13:13 2026 by
+  Generated on Thu Dec 17 15:46:49 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.47 (ruby-3.2.11).
 </div>
 
     </div>

@@ -179,7 +179,7 @@ forward, calls to get data will serve from the memory store.</p>
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#apply-instance_method" title="#apply (instance method)">#<strong>apply</strong>(change_set, persist)  &#x21d2; void </a>
+      <a href="#apply-instance_method" title="#apply (instance method)">#<strong>apply</strong>(change_set, persist)  &#x21d2; Boolean </a>
     
 
     
@@ -539,11 +539,6 @@ forward, calls to get data will serve from the memory store.</p>
       <pre class="lines">
 
 
-32
-33
-34
-35
-36
 37
 38
 39
@@ -571,15 +566,32 @@ forward, calls to get data will serve from the memory store.</p>
 61
 62
 63
-64</pre>
+64
+65
+66
+67
+68
+69
+70
+71
+72
+73
+74
+75
+76
+77
+78
+79
+80
+81
+82</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 32</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 37</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span><span class='lparen'>(</span><span class='id identifier rubyid_flag_change_broadcaster'>flag_change_broadcaster</span><span class='comma'>,</span> <span class='id identifier rubyid_change_set_broadcaster'>change_set_broadcaster</span><span class='comma'>,</span> <span class='id identifier rubyid_logger'>logger</span><span class='rparen'>)</span>
   <span class='ivar'>@logger</span> <span class='op'>=</span> <span class='id identifier rubyid_logger'>logger</span>
   <span class='ivar'>@persistent_store</span> <span class='op'>=</span> <span class='kw'>nil</span>
-  <span class='ivar'>@persistent_store_status_provider</span> <span class='op'>=</span> <span class='kw'>nil</span>
   <span class='ivar'>@persistent_store_writable</span> <span class='op'>=</span> <span class='kw'>false</span>
 
   <span class='comment'># Source of truth for flag evaluations once initialized
@@ -600,13 +612,27 @@ forward, calls to get data will serve from the memory store.</p>
   <span class='comment'># True if the data in the memory store may be persisted to the persistent store
 </span>  <span class='ivar'>@persist</span> <span class='op'>=</span> <span class='kw'>false</span>
 
-  <span class='comment'># Points to the active store. Swapped upon initialization.
-</span>  <span class='ivar'>@active_store</span> <span class='op'>=</span> <span class='ivar'>@memory_store</span>
+  <span class='comment'># The values that readers use without @lock: the active store, the selector and the
+</span>  <span class='comment'># status provider. The active store starts as the memory store, and initialization
+</span>  <span class='comment'># swaps it.
+</span>  <span class='ivar'>@read_state</span> <span class='op'>=</span> <span class='const'>Concurrent</span><span class='op'>::</span><span class='const'>AtomicReference</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span>
+    <span class='const'>ReadState</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span>
+      <span class='label'>active_store:</span> <span class='ivar'>@memory_store</span><span class='comma'>,</span>
+      <span class='label'>selector:</span> <span class='const'><span class='object_link'><a href="../../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces.html" title="LaunchDarkly::Interfaces (module)">Interfaces</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSystem.html" title="LaunchDarkly::Interfaces::DataSystem (module)">DataSystem</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSystem/Selector.html" title="LaunchDarkly::Interfaces::DataSystem::Selector (class)">Selector</a></span></span><span class='period'>.</span><span class='id identifier rubyid_no_selector'><span class='object_link'><a href="../../Interfaces/DataSystem/Selector.html#no_selector-class_method" title="LaunchDarkly::Interfaces::DataSystem::Selector.no_selector (method)">no_selector</a></span></span><span class='comma'>,</span>
+      <span class='label'>status_provider:</span> <span class='kw'>nil</span>
+    <span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_freeze'>freeze</span>
+  <span class='rparen'>)</span>
 
-  <span class='comment'># Identifies the current data
-</span>  <span class='ivar'>@selector</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces.html" title="LaunchDarkly::Interfaces (module)">Interfaces</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSystem.html" title="LaunchDarkly::Interfaces::DataSystem (module)">DataSystem</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSystem/Selector.html" title="LaunchDarkly::Interfaces::DataSystem::Selector (class)">Selector</a></span></span><span class='period'>.</span><span class='id identifier rubyid_no_selector'><span class='object_link'><a href="../../Interfaces/DataSystem/Selector.html#no_selector-class_method" title="LaunchDarkly::Interfaces::DataSystem::Selector.no_selector (method)">no_selector</a></span></span>
-
-  <span class='comment'># Thread synchronization
+  <span class='comment'># Serializes writers: apply, commit, with_persistence, set_external_dependencies and
+</span>  <span class='comment'># close. apply and commit hold it across the persistent store write, so changesets and
+</span>  <span class='comment'># their writes happen in the order they arrive.
+</span>  <span class='comment'>#
+</span>  <span class='comment'># Readers do not take this lock, so an evaluation never waits for a persistent store
+</span>  <span class='comment'># write. A reader gets the frozen ReadState from @read_state once and reads its fields.
+</span>  <span class='comment'># A writer builds a new ReadState and sets it. A writer never changes a ReadState in
+</span>  <span class='comment'># place. Thus a reader never sees a new active store with an old selector. The atomic
+</span>  <span class='comment'># reference also makes each new ReadState visible to readers on other threads. The
+</span>  <span class='comment'># memory store has its own lock for item reads.
 </span>  <span class='ivar'>@lock</span> <span class='op'>=</span> <span class='const'>Mutex</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span>
 <span class='kw'>end</span></pre>
     </td>
@@ -691,12 +717,12 @@ forward, calls to get data will serve from the memory store.</p>
       <pre class="lines">
 
 
-208
-209
-210</pre>
+223
+224
+225</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 208</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 223</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_all'>all</span><span class='lparen'>(</span><span class='id identifier rubyid_kind'>kind</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_get_active_store'>get_active_store</span><span class='period'>.</span><span class='id identifier rubyid_all'>all</span><span class='lparen'>(</span><span class='id identifier rubyid_kind'>kind</span><span class='rparen'>)</span>
@@ -709,7 +735,7 @@ forward, calls to get data will serve from the memory store.</p>
       <div class="method_details ">
   <h3 class="signature " id="apply-instance_method">
   
-    #<strong>apply</strong>(change_set, persist)  &#x21d2; <tt>void</tt> 
+    #<strong>apply</strong>(change_set, persist)  &#x21d2; <tt>Boolean</tt> 
   
 
   
@@ -721,7 +747,7 @@ forward, calls to get data will serve from the memory store.</p>
   <strong>This method is part of a private API.</strong>
   You should avoid using this method if possible, as it may be removed or be changed in the future.
 </p>
-<p class="note returns_void">This method returns an undefined value.</p><p>Apply a changeset to the store.</p>
+<p>Apply a changeset to the store.</p>
 
   </div>
 </div>
@@ -759,6 +785,22 @@ forward, calls to get data will serve from the memory store.</p>
   
 </ul>
 
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>true if the store applied the changeset, false if it failed</p></div>
+      
+    </li>
+  
+</ul>
 <p class="tag_title">Since:</p>
 <ul class="since">
   
@@ -780,31 +822,33 @@ forward, calls to get data will serve from the memory store.</p>
       <pre class="lines">
 
 
-120
-121
-122
-123
-124
-125
-126
-127
-128
-129
-130
-131
-132
-133
-134
 135
 136
 137
 138
 139
 140
-141</pre>
+141
+142
+143
+144
+145
+146
+147
+148
+149
+150
+151
+152
+153
+154
+155
+156
+157
+158</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 120</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 135</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_apply'>apply</span><span class='lparen'>(</span><span class='id identifier rubyid_change_set'>change_set</span><span class='comma'>,</span> <span class='id identifier rubyid_persist'>persist</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_collections'>collections</span> <span class='op'>=</span> <span class='id identifier rubyid_changes_to_store_data'>changes_to_store_data</span><span class='lparen'>(</span><span class='id identifier rubyid_change_set'>change_set</span><span class='period'>.</span><span class='id identifier rubyid_changes'>changes</span><span class='rparen'>)</span>
@@ -813,18 +857,20 @@ forward, calls to get data will serve from the memory store.</p>
     <span class='kw'>begin</span>
       <span class='kw'>case</span> <span class='id identifier rubyid_change_set'>change_set</span><span class='period'>.</span><span class='id identifier rubyid_intent_code'>intent_code</span>
       <span class='kw'>when</span> <span class='const'><span class='object_link'><a href="../../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces.html" title="LaunchDarkly::Interfaces (module)">Interfaces</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSystem.html" title="LaunchDarkly::Interfaces::DataSystem (module)">DataSystem</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSystem/IntentCode.html" title="LaunchDarkly::Interfaces::DataSystem::IntentCode (module)">IntentCode</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSystem/IntentCode.html#TRANSFER_FULL-constant" title="LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_FULL (constant)">TRANSFER_FULL</a></span></span>
-        <span class='id identifier rubyid_set_basis'>set_basis</span><span class='lparen'>(</span><span class='id identifier rubyid_collections'>collections</span><span class='comma'>,</span> <span class='id identifier rubyid_change_set'>change_set</span><span class='period'>.</span><span class='id identifier rubyid_selector'>selector</span><span class='comma'>,</span> <span class='id identifier rubyid_persist'>persist</span><span class='rparen'>)</span>
+        <span class='kw'>return</span> <span class='kw'>false</span> <span class='kw'>unless</span> <span class='id identifier rubyid_set_basis'>set_basis</span><span class='lparen'>(</span><span class='id identifier rubyid_collections'>collections</span><span class='comma'>,</span> <span class='id identifier rubyid_change_set'>change_set</span><span class='period'>.</span><span class='id identifier rubyid_selector'>selector</span><span class='comma'>,</span> <span class='id identifier rubyid_persist'>persist</span><span class='rparen'>)</span>
       <span class='kw'>when</span> <span class='const'><span class='object_link'><a href="../../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces.html" title="LaunchDarkly::Interfaces (module)">Interfaces</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSystem.html" title="LaunchDarkly::Interfaces::DataSystem (module)">DataSystem</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSystem/IntentCode.html" title="LaunchDarkly::Interfaces::DataSystem::IntentCode (module)">IntentCode</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSystem/IntentCode.html#TRANSFER_CHANGES-constant" title="LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_CHANGES (constant)">TRANSFER_CHANGES</a></span></span>
-        <span class='id identifier rubyid_apply_delta'>apply_delta</span><span class='lparen'>(</span><span class='id identifier rubyid_collections'>collections</span><span class='comma'>,</span> <span class='id identifier rubyid_change_set'>change_set</span><span class='period'>.</span><span class='id identifier rubyid_selector'>selector</span><span class='comma'>,</span> <span class='id identifier rubyid_persist'>persist</span><span class='rparen'>)</span>
+        <span class='kw'>return</span> <span class='kw'>false</span> <span class='kw'>unless</span> <span class='id identifier rubyid_apply_delta'>apply_delta</span><span class='lparen'>(</span><span class='id identifier rubyid_collections'>collections</span><span class='comma'>,</span> <span class='id identifier rubyid_change_set'>change_set</span><span class='period'>.</span><span class='id identifier rubyid_selector'>selector</span><span class='comma'>,</span> <span class='id identifier rubyid_persist'>persist</span><span class='rparen'>)</span>
       <span class='kw'>when</span> <span class='const'><span class='object_link'><a href="../../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces.html" title="LaunchDarkly::Interfaces (module)">Interfaces</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSystem.html" title="LaunchDarkly::Interfaces::DataSystem (module)">DataSystem</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSystem/IntentCode.html" title="LaunchDarkly::Interfaces::DataSystem::IntentCode (module)">IntentCode</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSystem/IntentCode.html#TRANSFER_NONE-constant" title="LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_NONE (constant)">TRANSFER_NONE</a></span></span>
         <span class='comment'># No-op, no changes to apply
-</span>        <span class='kw'>return</span>
+</span>        <span class='kw'>return</span> <span class='kw'>true</span>
       <span class='kw'>end</span>
 
       <span class='comment'># Notify changeset listeners
 </span>      <span class='ivar'>@change_set_broadcaster</span><span class='period'>.</span><span class='id identifier rubyid_broadcast'>broadcast</span><span class='lparen'>(</span><span class='id identifier rubyid_change_set'>change_set</span><span class='rparen'>)</span>
+      <span class='kw'>true</span>
     <span class='kw'>rescue</span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_e'>e</span>
       <span class='ivar'>@logger</span><span class='period'>.</span><span class='id identifier rubyid_error'>error</span> <span class='lbrace'>{</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>[LDClient] Couldn&#39;t apply changeset: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_e'>e</span><span class='period'>.</span><span class='id identifier rubyid_message'>message</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span> <span class='rbrace'>}</span>
+      <span class='kw'>false</span>
     <span class='kw'>end</span>
   <span class='kw'>end</span>
 <span class='kw'>end</span></pre>
@@ -891,22 +937,22 @@ forward, calls to get data will serve from the memory store.</p>
       <pre class="lines">
 
 
-99
-100
-101
-102
-103
-104
-105
-106
-107
-108
-109
-110
-111</pre>
+114
+115
+116
+117
+118
+119
+120
+121
+122
+123
+124
+125
+126</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 99</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 114</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_close'>close</span>
   <span class='ivar'>@lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
@@ -984,27 +1030,27 @@ forward, calls to get data will serve from the memory store.</p>
       <pre class="lines">
 
 
-148
-149
-150
-151
-152
-153
-154
-155
-156
-157
-158
-159
-160
-161
-162
-163
-164
-165</pre>
+165
+166
+167
+168
+169
+170
+171
+172
+173
+174
+175
+176
+177
+178
+179
+180
+181
+182</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 148</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 165</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_commit'>commit</span>
   <span class='ivar'>@lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
@@ -1113,12 +1159,12 @@ forward, calls to get data will serve from the memory store.</p>
       <pre class="lines">
 
 
-198
-199
-200</pre>
+213
+214
+215</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 198</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 213</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_get'>get</span><span class='lparen'>(</span><span class='id identifier rubyid_kind'>kind</span><span class='comma'>,</span> <span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_get_active_store'>get_active_store</span><span class='period'>.</span><span class='id identifier rubyid_get'>get</span><span class='lparen'>(</span><span class='id identifier rubyid_kind'>kind</span><span class='comma'>,</span> <span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span>
@@ -1186,19 +1232,15 @@ forward, calls to get data will serve from the memory store.</p>
       <pre class="lines">
 
 
-172
-173
-174
-175
-176</pre>
+189
+190
+191</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 172</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 189</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_get_active_store'>get_active_store</span>
-  <span class='ivar'>@lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
-    <span class='ivar'>@active_store</span>
-  <span class='kw'>end</span>
+  <span class='ivar'>@read_state</span><span class='period'>.</span><span class='id identifier rubyid_get'>get</span><span class='period'>.</span><span class='id identifier rubyid_active_store'>active_store</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -1263,19 +1305,15 @@ forward, calls to get data will serve from the memory store.</p>
       <pre class="lines">
 
 
-231
-232
-233
-234
-235</pre>
+246
+247
+248</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 231</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 246</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_get_data_store_status_provider'>get_data_store_status_provider</span>
-  <span class='ivar'>@lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
-    <span class='ivar'>@persistent_store_status_provider</span>
-  <span class='kw'>end</span>
+  <span class='ivar'>@read_state</span><span class='period'>.</span><span class='id identifier rubyid_get'>get</span><span class='period'>.</span><span class='id identifier rubyid_status_provider'>status_provider</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -1337,12 +1375,12 @@ forward, calls to get data will serve from the memory store.</p>
       <pre class="lines">
 
 
-183
-184
-185</pre>
+198
+199
+200</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 183</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 198</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialized?'>initialized?</span>
   <span class='id identifier rubyid_get_active_store'>get_active_store</span><span class='period'>.</span><span class='id identifier rubyid_initialized?'>initialized?</span>
@@ -1407,12 +1445,12 @@ forward, calls to get data will serve from the memory store.</p>
       <pre class="lines">
 
 
-187
-188
-189</pre>
+202
+203
+204</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 187</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 202</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_memory_initialized?'>memory_initialized?</span>
   <span class='ivar'>@memory_store</span><span class='period'>.</span><span class='id identifier rubyid_initialized?'>initialized?</span>
@@ -1477,19 +1515,15 @@ forward, calls to get data will serve from the memory store.</p>
       <pre class="lines">
 
 
-88
-89
-90
-91
-92</pre>
+105
+106
+107</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 88</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 105</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_selector'>selector</span>
-  <span class='ivar'>@lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
-    <span class='ivar'>@selector</span>
-  <span class='kw'>end</span>
+  <span class='ivar'>@read_state</span><span class='period'>.</span><span class='id identifier rubyid_get'>get</span><span class='period'>.</span><span class='id identifier rubyid_selector'>selector</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -1558,14 +1592,14 @@ it, directly or through any chain of dependencies in either graph.</p>
       <pre class="lines">
 
 
-220
-221
-222
-223
-224</pre>
+235
+236
+237
+238
+239</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 220</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 235</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_set_external_dependencies'>set_external_dependencies</span><span class='lparen'>(</span><span class='id identifier rubyid_dependencies'>dependencies</span><span class='rparen'>)</span>
   <span class='ivar'>@lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
@@ -1683,30 +1717,28 @@ it, directly or through any chain of dependencies in either graph.</p>
       <pre class="lines">
 
 
-74
-75
-76
-77
-78
-79
-80
-81
-82
-83
-84
-85</pre>
+92
+93
+94
+95
+96
+97
+98
+99
+100
+101
+102</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 74</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 92</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_with_persistence'>with_persistence</span><span class='lparen'>(</span><span class='id identifier rubyid_persistent_store'>persistent_store</span><span class='comma'>,</span> <span class='id identifier rubyid_writable'>writable</span><span class='comma'>,</span> <span class='id identifier rubyid_status_provider'>status_provider</span> <span class='op'>=</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='ivar'>@lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
     <span class='ivar'>@persistent_store</span> <span class='op'>=</span> <span class='id identifier rubyid_persistent_store'>persistent_store</span>
     <span class='ivar'>@persistent_store_writable</span> <span class='op'>=</span> <span class='id identifier rubyid_writable'>writable</span>
-    <span class='ivar'>@persistent_store_status_provider</span> <span class='op'>=</span> <span class='id identifier rubyid_status_provider'>status_provider</span>
 
     <span class='comment'># Initially use persistent store as active until memory store has data
-</span>    <span class='ivar'>@active_store</span> <span class='op'>=</span> <span class='id identifier rubyid_persistent_store'>persistent_store</span>
+</span>    <span class='id identifier rubyid_update_read_state'>update_read_state</span><span class='lparen'>(</span><span class='label'>active_store:</span> <span class='id identifier rubyid_persistent_store'>persistent_store</span><span class='comma'>,</span> <span class='label'>status_provider:</span> <span class='id identifier rubyid_status_provider'>status_provider</span><span class='rparen'>)</span>
   <span class='kw'>end</span>
 
   <span class='kw'>self</span>
@@ -1721,9 +1753,9 @@ it, directly or through any chain of dependencies in either graph.</p>
 </div>
 
       <div id="footer">
-  Generated on Fri Nov 20 19:13:17 2026 by
+  Generated on Thu Dec 17 15:46:53 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.47 (ruby-3.2.11).
 </div>
 
     </div>

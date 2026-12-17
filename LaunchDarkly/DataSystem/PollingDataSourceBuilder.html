@@ -415,7 +415,7 @@ initial request only transfer data if changes have occurred.</p>
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Sets a custom socket factory for HTTP connections.</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Sets a custom socket factory for this data source's HTTP connections.</p></div></span>
   
 </li>
 
@@ -928,7 +928,10 @@ custom requester implementation for testing or non-standard environments.</p>
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Sets a custom socket factory for HTTP connections.</p>
+    <p>Sets a custom socket factory for this data source's HTTP connections.</p>
+<p>The factory must provide the method <code>open(host, port)</code>, as described in
+<span class='object_link'><a href="../Config.html#socket_factory-instance_method" title="LaunchDarkly::Config#socket_factory (method)">Config#socket_factory</a></span>. This data source does not use the
+factory set in <span class='object_link'><a href="../Config.html#socket_factory-instance_method" title="LaunchDarkly::Config#socket_factory (method)">Config#socket_factory</a></span>.</p>
 
   </div>
 </div>
@@ -946,7 +949,7 @@ custom requester implementation for testing or non-standard environments.</p>
       
       
         &mdash;
-        <div class='inline'><p>A socket factory that responds to <code>open</code></p></div>
+        <div class='inline'><p>A socket factory that responds to <code>open(host, port)</code></p></div>
       
     </li>
   
@@ -977,9 +980,9 @@ custom requester implementation for testing or non-standard environments.</p>
 </div>
 
       <div id="footer">
-  Generated on Fri Nov 20 19:13:15 2026 by
+  Generated on Thu Dec 17 15:46:51 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.47 (ruby-3.2.11).
 </div>
 
     </div>

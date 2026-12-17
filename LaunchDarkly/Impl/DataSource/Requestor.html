@@ -453,15 +453,23 @@
 52
 53
 54
-55</pre>
+55
+56
+57
+58
+59</pre>
     </td>
     <td>
       <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_source/requestor.rb', line 51</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_request_all_data_with_headers'>request_all_data_with_headers</span>
-  <span class='id identifier rubyid_body'>body</span><span class='comma'>,</span> <span class='id identifier rubyid_headers'>headers</span> <span class='op'>=</span> <span class='id identifier rubyid_make_request'>make_request</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>/sdk/latest-all</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_body'>body</span><span class='comma'>,</span> <span class='id identifier rubyid_headers'>headers</span><span class='comma'>,</span> <span class='id identifier rubyid_commit_cache'>commit_cache</span> <span class='op'>=</span> <span class='id identifier rubyid_make_request'>make_request</span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>/sdk/latest-all</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
   <span class='id identifier rubyid_all_data'>all_data</span> <span class='op'>=</span> <span class='const'>JSON</span><span class='period'>.</span><span class='id identifier rubyid_parse'>parse</span><span class='lparen'>(</span><span class='id identifier rubyid_body'>body</span><span class='comma'>,</span> <span class='label'>symbolize_names:</span> <span class='kw'>true</span><span class='rparen'>)</span>
-  <span class='lbracket'>[</span><span class='const'><span class='object_link'><a href="../../Impl.html" title="LaunchDarkly::Impl (module)">Impl</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Model.html" title="LaunchDarkly::Impl::Model (module)">Model</a></span></span><span class='period'>.</span><span class='id identifier rubyid_make_all_store_data'><span class='object_link'><a href="../Model.html#make_all_store_data-class_method" title="LaunchDarkly::Impl::Model.make_all_store_data (method)">make_all_store_data</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_all_data'>all_data</span><span class='comma'>,</span> <span class='ivar'>@config</span><span class='period'>.</span><span class='id identifier rubyid_logger'>logger</span><span class='rparen'>)</span><span class='comma'>,</span> <span class='id identifier rubyid_headers'>headers</span><span class='rbracket'>]</span>
+  <span class='id identifier rubyid_store_data'>store_data</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../../Impl.html" title="LaunchDarkly::Impl (module)">Impl</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Model.html" title="LaunchDarkly::Impl::Model (module)">Model</a></span></span><span class='period'>.</span><span class='id identifier rubyid_make_all_store_data'><span class='object_link'><a href="../Model.html#make_all_store_data-class_method" title="LaunchDarkly::Impl::Model.make_all_store_data (method)">make_all_store_data</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_all_data'>all_data</span><span class='comma'>,</span> <span class='ivar'>@config</span><span class='period'>.</span><span class='id identifier rubyid_logger'>logger</span><span class='rparen'>)</span>
+  <span class='comment'># Cache the response only after the SDK accepts it. If the SDK cached a rejected
+</span>  <span class='comment'># response, the next poll would get a 304 and serve the rejected response again.
+</span>  <span class='id identifier rubyid_commit_cache'>commit_cache</span><span class='period'>.</span><span class='id identifier rubyid_call'>call</span>
+  <span class='lbracket'>[</span><span class='id identifier rubyid_store_data'>store_data</span><span class='comma'>,</span> <span class='id identifier rubyid_headers'>headers</span><span class='rbracket'>]</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -510,15 +518,15 @@
       <pre class="lines">
 
 
-57
-58
-59
-60
 61
-62</pre>
+62
+63
+64
+65
+66</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_source/requestor.rb', line 57</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_source/requestor.rb', line 61</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_stop'>stop</span>
   <span class='kw'>begin</span>
@@ -536,9 +544,9 @@
 </div>
 
       <div id="footer">
-  Generated on Fri Nov 20 19:13:17 2026 by
+  Generated on Thu Dec 17 15:46:52 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.47 (ruby-3.2.11).
 </div>
 
     </div>

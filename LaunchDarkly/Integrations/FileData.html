@@ -322,7 +322,9 @@ work if all of the files you specified have valid directory paths at startup tim
 Note that the default implementation of this feature is based on polling the filesystem,
 which may not perform well. If you install the 'listen' gem (not included by default, to
 avoid adding unwanted dependencies to the SDK), its native file watching mechanism will be
-used instead.</p></div>
+used instead. On platforms other than Linux, the 'listen' gem can miss a change that occurs
+while the data source starts. The data source then uses the earlier contents until the
+next change to a file.</p></div>
           
         </li>
       
@@ -365,13 +367,13 @@ mechanism from 'listen' is not being used. The default value is 1 second.</p></d
       <pre class="lines">
 
 
-110
-111
 112
-113</pre>
+113
+114
+115</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/file_data.rb', line 110</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/file_data.rb', line 112</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_data_source'>data_source</span><span class='lparen'>(</span><span class='id identifier rubyid_options'>options</span><span class='op'>=</span><span class='lbrace'>{</span><span class='rbrace'>}</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_lambda'>lambda</span> <span class='lbrace'>{</span> <span class='op'>|</span><span class='id identifier rubyid_sdk_key'>sdk_key</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='op'>|</span>
@@ -483,7 +485,9 @@ may be absolute paths or relative to the current working directory. (Required)</
           
             &mdash; <div class='inline'><p>The minimum interval, in seconds, between checks for
 file modifications - used only if the native file-watching mechanism from 'listen' is not
-being used. The default value is 1 second.</p></div>
+being used. The default value is 1 second. On platforms other than Linux, the 'listen' gem can miss a change that occurs
+while the data source starts. The data source then uses the earlier contents until the
+next change to a file.</p></div>
           
         </li>
       
@@ -513,15 +517,15 @@ being used. The default value is 1 second.</p></div>
       <pre class="lines">
 
 
-153
-154
-155
-156
 157
-158</pre>
+158
+159
+160
+161
+162</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/file_data.rb', line 153</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/file_data.rb', line 157</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_data_source_v2'>data_source_v2</span><span class='lparen'>(</span><span class='id identifier rubyid_options'>options</span> <span class='op'>=</span> <span class='lbrace'>{</span><span class='rbrace'>}</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_paths'>paths</span> <span class='op'>=</span> <span class='id identifier rubyid_options'>options</span><span class='lbracket'>[</span><span class='symbol'>:paths</span><span class='rbracket'>]</span> <span class='op'>||</span> <span class='lbracket'>[</span><span class='rbracket'>]</span>
@@ -666,7 +670,8 @@ Watching follows edits to the configured files and to the targets of configured 
 including the update of a mounted Kubernetes ConfigMap. It does not follow a deployment that
 points a link further along the path, or a configured directory, at another location, such as a
 <code>current</code> link to a release directory, or that replaces a configured directory. Use polling for
-such deployments.</p></div>
+such deployments. On platforms other than Linux, watching can miss a change that occurs while
+the source starts. The source then uses the earlier contents until the next change to a file.</p></div>
           
         </li>
       
@@ -708,12 +713,12 @@ mode. The default is 1. An interval below 1 is raised to 1 with a warning.</p></
       <pre class="lines">
 
 
-233
-234
-235</pre>
+238
+239
+240</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/file_data.rb', line 233</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/file_data.rb', line 238</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_override_source'>override_source</span><span class='lparen'>(</span><span class='id identifier rubyid_options'>options</span> <span class='op'>=</span> <span class='lbrace'>{</span><span class='rbrace'>}</span><span class='rparen'>)</span>
   <span class='const'><span class='object_link'><a href="FileOverrideSourceBuilder.html" title="LaunchDarkly::Integrations::FileOverrideSourceBuilder (class)">FileOverrideSourceBuilder</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="FileOverrideSourceBuilder.html#initialize-instance_method" title="LaunchDarkly::Integrations::FileOverrideSourceBuilder#initialize (method)">new</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_options'>options</span><span class='rparen'>)</span>
@@ -728,9 +733,9 @@ mode. The default is 1. An interval below 1 is raised to 1 with a warning.</p></
 </div>
 
       <div id="footer">
-  Generated on Fri Nov 20 19:13:13 2026 by
+  Generated on Thu Dec 17 15:46:49 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.47 (ruby-3.2.11).
 </div>
 
     </div>

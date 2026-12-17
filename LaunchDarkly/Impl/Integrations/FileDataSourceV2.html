@@ -703,34 +703,26 @@ so the returned FetchResult always reports <code>fallback_to_fdv1: false</code>.
       <pre class="lines">
 
 
-172
-173
-174
-175
-176
-177
-178
-179
-180
 181
 182
 183
 184
-185</pre>
+185
+186
+187
+188
+189
+190</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/integrations/file_data_source_v2.rb', line 172</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/integrations/file_data_source_v2.rb', line 181</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_stop'>stop</span>
   <span class='ivar'>@lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
     <span class='kw'>return</span> <span class='kw'>if</span> <span class='ivar'>@closed</span>
     <span class='ivar'>@closed</span> <span class='op'>=</span> <span class='kw'>true</span>
-
-    <span class='id identifier rubyid_listener'>listener</span> <span class='op'>=</span> <span class='ivar'>@listener</span>
-    <span class='ivar'>@listener</span> <span class='op'>=</span> <span class='kw'>nil</span>
-
-    <span class='id identifier rubyid_listener'>listener</span><span class='op'>&amp;.</span><span class='id identifier rubyid_stop'>stop</span>
   <span class='kw'>end</span>
+  <span class='id identifier rubyid_stop_listener'>stop_listener</span>
 
   <span class='comment'># Signal shutdown to sync generator
 </span>  <span class='ivar'>@update_queue</span><span class='period'>.</span><span class='id identifier rubyid_push'>push</span><span class='lparen'>(</span><span class='kw'>nil</span><span class='rparen'>)</span>
@@ -865,15 +857,38 @@ and yields updates when files are modified.</p>
 162
 163
 164
-165</pre>
+165
+166
+167
+168
+169
+170
+171
+172
+173
+174</pre>
     </td>
     <td>
       <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/integrations/file_data_source_v2.rb', line 118</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_sync'>sync</span><span class='lparen'>(</span><span class='id identifier rubyid_selector_store'>selector_store</span><span class='rparen'>)</span>
-  <span class='comment'># First yield initial data
-</span>  <span class='id identifier rubyid_initial_fetch'>initial_fetch</span> <span class='op'>=</span> <span class='id identifier rubyid_fetch'>fetch</span><span class='lparen'>(</span><span class='id identifier rubyid_selector_store'>selector_store</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_listener'>listener</span> <span class='op'>=</span> <span class='kw'>nil</span>
+  <span class='kw'>begin</span>
+    <span class='id identifier rubyid_listener'>listener</span> <span class='op'>=</span> <span class='id identifier rubyid_start_listener'>start_listener</span> <span class='kw'>unless</span> <span class='ivar'>@lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='lbrace'>{</span> <span class='ivar'>@closed</span> <span class='rbrace'>}</span>
+  <span class='kw'>rescue</span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_e'>e</span>
+    <span class='ivar'>@logger</span><span class='period'>.</span><span class='id identifier rubyid_error'>error</span> <span class='lbrace'>{</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>[LDClient] Unable to watch data files for changes, so file changes will not be applied: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_e'>e</span><span class='period'>.</span><span class='id identifier rubyid_message'>message</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span> <span class='rbrace'>}</span>
+  <span class='kw'>end</span>
+  <span class='kw'>if</span> <span class='id identifier rubyid_listener'>listener</span>
+    <span class='id identifier rubyid_closed'>closed</span> <span class='op'>=</span> <span class='ivar'>@lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
+      <span class='ivar'>@listener</span> <span class='op'>=</span> <span class='id identifier rubyid_listener'>listener</span> <span class='kw'>unless</span> <span class='ivar'>@closed</span>
+      <span class='ivar'>@closed</span>
+    <span class='kw'>end</span>
+    <span class='id identifier rubyid_listener'>listener</span><span class='period'>.</span><span class='id identifier rubyid_stop'>stop</span> <span class='kw'>if</span> <span class='id identifier rubyid_closed'>closed</span>
+  <span class='kw'>end</span>
+
+  <span class='id identifier rubyid_initial_fetch'>initial_fetch</span> <span class='op'>=</span> <span class='id identifier rubyid_fetch'>fetch</span><span class='lparen'>(</span><span class='id identifier rubyid_selector_store'>selector_store</span><span class='rparen'>)</span>
   <span class='kw'>unless</span> <span class='id identifier rubyid_initial_fetch'>initial_fetch</span><span class='period'>.</span><span class='id identifier rubyid_success?'>success?</span>
+    <span class='id identifier rubyid_stop_listener'>stop_listener</span>
     <span class='kw'>yield</span> <span class='const'><span class='object_link'><a href="../../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces.html" title="LaunchDarkly::Interfaces (module)">Interfaces</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSystem.html" title="LaunchDarkly::Interfaces::DataSystem (module)">DataSystem</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSystem/Update.html" title="LaunchDarkly::Interfaces::DataSystem::Update (class)">Update</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="../../Interfaces/DataSystem/Update.html#initialize-instance_method" title="LaunchDarkly::Interfaces::DataSystem::Update#initialize (method)">new</a></span></span><span class='lparen'>(</span>
       <span class='label'>state:</span> <span class='const'><span class='object_link'><a href="../../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces.html" title="LaunchDarkly::Interfaces (module)">Interfaces</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSource.html" title="LaunchDarkly::Interfaces::DataSource (module)">DataSource</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSource/Status.html" title="LaunchDarkly::Interfaces::DataSource::Status (class)">Status</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSource/Status.html#OFF-constant" title="LaunchDarkly::Interfaces::DataSource::Status::OFF (constant)">OFF</a></span></span><span class='comma'>,</span>
       <span class='label'>error:</span> <span class='const'><span class='object_link'><a href="../../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces.html" title="LaunchDarkly::Interfaces (module)">Interfaces</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSource.html" title="LaunchDarkly::Interfaces::DataSource (module)">DataSource</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSource/ErrorInfo.html" title="LaunchDarkly::Interfaces::DataSource::ErrorInfo (class)">ErrorInfo</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="../../Interfaces/DataSource/ErrorInfo.html#initialize-instance_method" title="LaunchDarkly::Interfaces::DataSource::ErrorInfo#initialize (method)">new</a></span></span><span class='lparen'>(</span>
@@ -890,11 +905,6 @@ and yields updates when files are modified.</p>
     <span class='label'>state:</span> <span class='const'><span class='object_link'><a href="../../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces.html" title="LaunchDarkly::Interfaces (module)">Interfaces</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSource.html" title="LaunchDarkly::Interfaces::DataSource (module)">DataSource</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSource/Status.html" title="LaunchDarkly::Interfaces::DataSource::Status (class)">Status</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSource/Status.html#VALID-constant" title="LaunchDarkly::Interfaces::DataSource::Status::VALID (constant)">VALID</a></span></span><span class='comma'>,</span>
     <span class='label'>change_set:</span> <span class='id identifier rubyid_initial_fetch'>initial_fetch</span><span class='period'>.</span><span class='id identifier rubyid_value'>value</span><span class='period'>.</span><span class='id identifier rubyid_change_set'>change_set</span>
   <span class='rparen'>)</span>
-
-  <span class='comment'># Start watching for file changes
-</span>  <span class='ivar'>@lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
-    <span class='ivar'>@listener</span> <span class='op'>=</span> <span class='id identifier rubyid_start_listener'>start_listener</span> <span class='kw'>unless</span> <span class='ivar'>@closed</span>
-  <span class='kw'>end</span>
 
   <span class='kw'>until</span> <span class='ivar'>@closed</span>
     <span class='kw'>begin</span>
@@ -928,9 +938,9 @@ and yields updates when files are modified.</p>
 </div>
 
       <div id="footer">
-  Generated on Fri Nov 20 19:13:18 2026 by
+  Generated on Thu Dec 17 15:46:53 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
-  0.9.45 (ruby-3.2.11).
+  0.9.47 (ruby-3.2.11).
 </div>
 
     </div>
