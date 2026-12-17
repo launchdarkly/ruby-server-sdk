@@ -327,6 +327,16 @@ module LaunchDarkly
     #
     # Determines the variation of a feature flag to present for a context.
     #
+    # If the value is an array or a hash, the SDK can return the same object that it keeps in
+    # its flag data. Do not modify this object. A change to it also changes the stored flag
+    # value, so later evaluations and analytics events use the changed value. If you must
+    # change the value, make a copy first. `dup` copies only the top level. Use a deep copy,
+    # for example `Marshal.load(Marshal.dump(value))`, if you change nested values.
+    #
+    # The SDK keeps a reference to the `default` object until it sends analytics events. Do not
+    # modify `default` after you call this method. If you modify it, the events contain the
+    # changed value.
+    #
     # @param key [String] the unique feature key for the feature flag, as shown
     #   on the LaunchDarkly dashboard
     # @param context [Hash, LDContext] a hash or LDContext instance describing the context requesting the flag
@@ -357,6 +367,16 @@ module LaunchDarkly
     #
     # Calling `variation_detail` instead of `variation` also causes the "reason" data to
     # be included in analytics events, if you are capturing detailed event data for this flag.
+    #
+    # If the result value is an array or a hash, the SDK can return the same object that it keeps in
+    # its flag data. Do not modify this object. A change to it also changes the stored flag
+    # value, so later evaluations and analytics events use the changed value. If you must
+    # change the value, make a copy first. `dup` copies only the top level. Use a deep copy,
+    # for example `Marshal.load(Marshal.dump(value))`, if you change nested values.
+    #
+    # The SDK keeps a reference to the `default` object until it sends analytics events. Do not
+    # modify `default` after you call this method. If you modify it, the events contain the
+    # changed value.
     #
     # For more information, see the reference guide on
     # [Evaluation reasons](https://docs.launchdarkly.com/sdk/concepts/evaluation-reasons).
@@ -564,6 +584,9 @@ module LaunchDarkly
     # Note that event delivery is asynchronous, so the event may not actually be sent
     # until later; see {#flush}.
     #
+    # The SDK keeps a reference to the `data` object until it sends the event. Do not modify
+    # `data` after you call this method. If you modify it, the event contains the changed data.
+    #
     # As of this version’s release date, the LaunchDarkly service does not support the `metricValue`
     # parameter. As a result, specifying `metricValue` will not yet produce any different behavior
     # from omitting it. Refer to the [SDK reference guide](https://docs.launchdarkly.com/sdk/features/events#ruby)
@@ -620,6 +643,10 @@ module LaunchDarkly
     # Returns a {FeatureFlagsState} object that encapsulates the state of all feature flags for a given context,
     # including the flag values and also metadata that can be used on the front end. This method does not
     # send analytics events back to LaunchDarkly.
+    #
+    # If a flag value in the result is an array or a hash, it can be the same object that the SDK
+    # keeps in its flag data. Do not modify these objects. A change to one of them also changes
+    # the stored flag value. If you must change a value, make a copy first.
     #
     # @param context [Hash, LDContext] a hash or object describing the context requesting the flags,
     # @param options [Hash] Optional parameters to control how the state is generated
