@@ -490,6 +490,40 @@ module LaunchDarkly
           end
         end
 
+        describe "synchronizer that cannot be built" do
+          it "reports OFF after an initializer reported VALID" do
+            failing_builder = Object.new
+            failing_builder.define_singleton_method(:build) { |_sdk_key, _config| raise "cannot build" }
+
+            td = LaunchDarkly::Integrations::TestData.data_source
+            td.update(td.flag("flagkey").on(true))
+
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .initializers([td.test_data_ds_builder])
+              .synchronizers([failing_builder])
+              .build
+
+            off = Concurrent::Event.new
+            listener = Object.new
+            listener.define_singleton_method(:update) do |status|
+              off.set if status.state == LaunchDarkly::Interfaces::DataSource::Status::OFF
+            end
+
+            fdv2 = FDv2.new(sdk_key, config, data_system_config)
+            fdv2.data_source_status_provider.add_listener(listener)
+
+            expect(fdv2.start.wait(2)).to be true
+            expect(off.wait(5)).to be true
+
+            status = fdv2.data_source_status_provider.status
+            expect(status.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::OFF)
+            expect(status.last_error.kind).to eq(LaunchDarkly::Interfaces::DataSource::ErrorInfo::UNKNOWN)
+            expect(status.last_error.message).to include("cannot build")
+
+            fdv2.stop
+          end
+        end
+
         describe "FDv1 fallback on polling error with header" do
           it "falls back to FDv1 when synchronizer signals fallback_to_fdv1" do
             mock_primary = double("primary_synchronizer")
