@@ -241,9 +241,17 @@ module LaunchDarkly
         # The data system gives no snapshot after LaunchDarkly told it to use FDv1. A seeded child skips the
         # initializers and opens the FDv2 synchronizers, which the directive told this process to stop using.
         #
+        # The data system also gives no snapshot after {#stop}. The data of a stopped data system gets no more
+        # updates, so it can be very old when the process forks.
+        #
         # @return [LaunchDarkly::Impl::DataStore::Store::ForkSnapshot, nil]
         #
         def fork_snapshot
+          if @stop_event.set?
+            @logger.info { "[LDClient] The client was closed before the process forked, so the inherited flag data is not used" }
+            return nil
+          end
+
           if @fdv1_directed
             @logger.info { "[LDClient] The parent process uses FDv1, so the inherited flag data is not used" }
             return nil

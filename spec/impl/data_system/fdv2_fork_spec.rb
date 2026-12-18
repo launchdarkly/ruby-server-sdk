@@ -266,6 +266,15 @@ module LaunchDarkly
             end
           end
 
+          it "returns nil after the data system stopped" do
+            initializer = CountingInitializer.new(flags: { flag: flag }, selector: parent_selector)
+            parent = start_parent(build_config(initializer, SelectorRecordingSynchronizer.new))
+            parent.stop
+
+            expect(parent.instance_variable_get(:@store).selector).to eq(parent_selector)
+            expect(parent.fork_snapshot).to be_nil
+          end
+
           it "includes the environment ID of the data system" do
             initializer = CountingInitializer.new(flags: { flag: flag }, selector: parent_selector)
             synchronizer = OneUpdateSynchronizer.new(parent_selector)
