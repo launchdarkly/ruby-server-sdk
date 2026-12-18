@@ -1,5 +1,6 @@
 require "ldclient-rb/impl/event_sender"
 
+require "capturing_logger"
 require "http_util"
 require "spec_helper"
 
@@ -80,7 +81,7 @@ module LaunchDarkly
             result = sender.send_event_data("[]", "events", false)
 
             expect(result.success).to be false
-            expect(result.must_shutdown).to be false
+            expect(result.unexpected_failure).to be false
             expect(result.time_from_server).to be_nil
           end
         end
@@ -93,21 +94,21 @@ module LaunchDarkly
             result = sender.send_event_data("[]", "events", false)
 
             expect(result.success).to be true
-            expect(result.must_shutdown).to be false
+            expect(result.unexpected_failure).to be false
             expect(result.time_from_server).to eq Time.httpdate(date)
             # Check before ensure_stop disposes the pool, which closes the client again.
             expect(client).to have_received(:close).once
           end
         end
 
-        it "shuts down after a 401" do
+        it "reports an unexpected failure after a 401" do
           expect(client).to receive(:request).once.and_return(response_with_failed_read(401))
 
           ensure_stop(sender) do
             result = sender.send_event_data("[]", "events", false)
 
             expect(result.success).to be false
-            expect(result.must_shutdown).to be true
+            expect(result.unexpected_failure).to be true
           end
         end
 
@@ -154,7 +155,7 @@ module LaunchDarkly
           result = es.send_event_data(fake_data, "", false)
 
           expect(result.success).to be true
-          expect(result.must_shutdown).to be false
+          expect(result.unexpected_failure).to be false
           expect(result.time_from_server).not_to be_nil
 
           req, body = server.await_request_with_body
@@ -180,7 +181,7 @@ module LaunchDarkly
           result = es.send_event_data(fake_data, "", false)
 
           expect(result.success).to be true
-          expect(result.must_shutdown).to be false
+          expect(result.unexpected_failure).to be false
           expect(result.time_from_server).not_to be_nil
 
           req, body = server.await_request_with_body
@@ -253,7 +254,7 @@ module LaunchDarkly
           result = es.send_event_data(fake_data, "", true)
 
           expect(result.success).to be true
-          expect(result.must_shutdown).to be false
+          expect(result.unexpected_failure).to be false
           expect(result.time_from_server).not_to be_nil
 
           req, body = server.await_request_with_body
@@ -309,7 +310,7 @@ module LaunchDarkly
             result = es.send_event_data(fake_data, "", false)
 
             expect(result.success).to be true
-            expect(result.must_shutdown).to be false
+            expect(result.unexpected_failure).to be false
             expect(result.time_from_server).not_to be_nil
 
             expect(server.requests.count).to eq 2
@@ -334,7 +335,7 @@ module LaunchDarkly
             result = es.send_event_data(fake_data, "", false)
 
             expect(result.success).to be false
-            expect(result.must_shutdown).to be false
+            expect(result.unexpected_failure).to be false
             expect(result.time_from_server).to be_nil
 
             expect(server.requests.count).to eq 2
@@ -347,8 +348,8 @@ module LaunchDarkly
         end
       end
 
-      [401, 403].each do |status|
-        it "gives up after unrecoverable error #{status}" do
+      [401, 403, 404].each do |status|
+        it "reports an unexpected failure without retrying after error #{status}" do
           with_sender_and_server do |es, server|
             server.setup_response("/bulk") do |_, res|
               res.status = status
@@ -357,11 +358,57 @@ module LaunchDarkly
             result = es.send_event_data(fake_data, "", false)
 
             expect(result.success).to be false
-            expect(result.must_shutdown).to be true
+            expect(result.unexpected_failure).to be true
             expect(result.time_from_server).to be_nil
 
             expect(server.requests.count).to eq 1
           end
+        end
+      end
+
+      it "drops a payload that is too large without retrying or reporting an unexpected failure" do
+        with_sender_and_server do |es, server|
+          server.setup_response("/bulk") do |_, res|
+            res.status = 413
+          end
+
+          result = es.send_event_data(fake_data, "", false)
+
+          expect(result.success).to be false
+          expect(result.unexpected_failure).to be false
+          expect(result.time_from_server).to be_nil
+
+          expect(server.requests.count).to eq 1
+        end
+      end
+
+      { 500 => "WARN", 413 => "WARN", 401 => "ERROR" }.each do |status, level|
+        it "logs an HTTP #{status} failure at #{level}" do
+          logger = CapturingLogger.new
+          with_sender_and_server(logger: logger) do |es, server|
+            server.setup_response("/bulk") do |_, res|
+              res.status = status
+            end
+
+            es.send_event_data(fake_data, "", false)
+
+            failure_lines = logger.output.lines.select { |line| line.include?("HTTP error #{status}") }
+            expect(failure_lines).not_to be_empty
+            expect(failure_lines).to all(include(level))
+          end
+        end
+      end
+
+      it "names diagnostic event delivery when a diagnostic post fails" do
+        logger = CapturingLogger.new
+        with_sender_and_server(logger: logger) do |es, server|
+          server.setup_response("/diagnostic") do |_, res|
+            res.status = 401
+          end
+
+          es.send_event_data(fake_data, "", true)
+
+          expect(logger.output).to include("HTTP error 401 (invalid SDK key) for diagnostic event delivery - the payload will not be retried")
         end
       end
     end

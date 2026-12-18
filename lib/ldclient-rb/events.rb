@@ -1,4 +1,5 @@
 require "ldclient-rb/impl/context_filter"
+require "ldclient-rb/impl/delivery_cooldown"
 require "ldclient-rb/impl/diagnostic_events"
 require "ldclient-rb/impl/event_sender"
 require "ldclient-rb/impl/event_summarizer"
@@ -162,7 +163,10 @@ module LaunchDarkly
       @timestamp_fn = (test_properties || {})[:timestamp_fn] || proc { Impl::Util.current_time_millis }
       @omit_anonymous_contexts = config.omit_anonymous_contexts
 
-      EventDispatcher.new(@inbox, sdk_key, config, diagnostic_accumulator, event_sender)
+      # Only tests pass a cooldown tracker, to control its clock.
+      cooldown = (test_properties || {})[:cooldown]
+
+      EventDispatcher.new(@inbox, sdk_key, config, diagnostic_accumulator, event_sender, cooldown)
     end
 
     def record_eval_event(
@@ -252,16 +256,21 @@ module LaunchDarkly
 
   # @api private
   class EventDispatcher
-    def initialize(inbox, sdk_key, config, diagnostic_accumulator, event_sender)
+    def initialize(inbox, sdk_key, config, diagnostic_accumulator, event_sender, cooldown = nil)
+      # passed so that a flush worker thread can ask the main loop to forget the context keys.
+      @inbox = inbox
       @sdk_key = sdk_key
       @config = config
       @diagnostic_accumulator = diagnostic_accumulator
       @event_sender = event_sender
       @sampler = LaunchDarkly::Impl::Sampler.new(Random.new)
+      @cooldown = cooldown || Impl::DeliveryCooldownTracker.new
 
       @context_keys = Impl::SimpleLRUCacheSet.new(config.context_keys_capacity)
+      # Set when a request to forget the context keys could not be posted to a full inbox; the main
+      # loop then forgets them before it handles its next message.
+      @context_keys_clear_pending = Concurrent::AtomicBoolean.new(false)
       @formatter = EventOutputFormatter.new(config)
-      @disabled = Concurrent::AtomicBoolean.new(false)
       @last_known_past_time = Concurrent::AtomicReference.new(0)
       @deduplicated_contexts = 0
       @events_in_last_batch = 0
@@ -287,6 +296,7 @@ module LaunchDarkly
       while running do
         begin
           message = inbox.pop
+          @context_keys.clear if @context_keys_clear_pending.make_false
           case message
           when FlushMessage
             trigger_flush(outbox, flush_workers)
@@ -327,8 +337,6 @@ module LaunchDarkly
     end
 
     def dispatch_event(event, outbox)
-      return if @disabled.value
-
       # A migration op event carries its full context but takes no part in context deduplication:
       # it emits no index event and does not mark its context as seen, so a later feature or custom
       # event for the context still introduces it, even if this event is sampled out.
@@ -398,7 +406,9 @@ module LaunchDarkly
     end
 
     def trigger_flush(outbox, flush_workers)
-      if @disabled.value
+      window_token = @cooldown.begin_delivery_unless_in_cooldown
+      if window_token.nil?
+        discard_payload_in_cooldown(outbox)
         return
       end
 
@@ -408,21 +418,93 @@ module LaunchDarkly
         @events_in_last_batch = count
         # If all available worker threads are busy, success will be false and no job will be queued.
         success = flush_workers.post do
+          result = nil
           begin
             events_out = @formatter.make_output_events(payload.events, payload.summary)
             result = @event_sender.send_event_data(events_out.to_json, "#{events_out.length} events", false)
-            @disabled.value = true if result.must_shutdown
-            unless result.time_from_server.nil?
-              @last_known_past_time.value = (result.time_from_server.to_f * 1000).to_i
-            end
           rescue => e
             Impl::Util.log_exception(@config.logger, "Unexpected error in event processor", e)
+          end
+          begin
+            handle_result(result, window_token)
+          rescue => e
+            Impl::Util.log_exception(@config.logger, "Unexpected error in event processor while handling an event delivery result", e)
           end
         end
         outbox.clear if success # Reset our internal state, these events now belong to the flush worker
       else
         @events_in_last_batch = 0
       end
+    end
+
+    # While a window is open, a flush of any kind is a no-op that behaves exactly as if the batch
+    # had been sent and the service had refused it: the buffered events are disposed of, and any
+    # context introductions they carried are forgotten so a later payload can introduce those
+    # contexts again. Only the network attempt and the serialization work are skipped.
+    def discard_payload_in_cooldown(outbox)
+      # No batch reached the service, so the diagnostic batch-size stat must not report one.
+      @events_in_last_batch = 0
+      payload = outbox.get_payload
+      return if payload.events.empty? && payload.summary.counters.empty?
+
+      outbox.clear
+      count = payload.events.length + (payload.summary.counters.empty? ? 0 : 1)
+      if payload.events.any? { |e| e.is_a?(LaunchDarkly::Impl::IndexEvent) || e.is_a?(LaunchDarkly::Impl::IdentifyEvent) }
+        @context_keys.clear
+      end
+      remaining = [1, @cooldown.remaining.ceil].max
+      message = "[LDClient] Discarded #{count} events: event delivery is cooling down for another #{remaining} seconds"
+      if @cooldown.take_discard_warning
+        @config.logger.warn { message }
+      else
+        @config.logger.debug { message }
+      end
+    end
+
+    #
+    # Records the outcome of an analytics event delivery. This runs on a flush worker thread.
+    #
+    # @param result [LaunchDarkly::Impl::EventSenderResult, nil] the delivery's result, or nil if
+    #   the payload could not be formatted or sent
+    # @param window_token [LaunchDarkly::Impl::WindowToken] the window token issued when the
+    #   delivery was dispatched
+    #
+    def handle_result(result, window_token)
+      if result.nil?
+        # The batch was not delivered, and nothing indicates the service refused it, so this is an
+        # ordinary failure: it breaks the success streak but opens no window.
+        @cooldown.record_failure(window_token)
+      elsif result.success
+        @config.logger.info { "[LDClient] Event delivery resumed after cooldown" } if @cooldown.record_success(window_token)
+        unless result.time_from_server.nil?
+          @last_known_past_time.value = (result.time_from_server.to_f * 1000).to_i
+        end
+      elsif result.unexpected_failure
+        note_unexpected_failure(window_token)
+      else
+        @cooldown.record_failure(window_token)
+      end
+    end
+
+    def note_unexpected_failure(window_token)
+      window = @cooldown.record_unexpected_failure(window_token)
+      return unless window > 0
+
+      @config.logger.error { "[LDClient] Event delivery failed with an unexpected error; event delivery will not be attempted for the next #{window.round} seconds" }
+      # The refused batch may have carried the only introductions of its contexts, so forget every
+      # context key; later payloads then introduce those contexts again.
+      request_context_keys_flush
+    end
+
+    #
+    # Asks the main loop to forget every context key, without blocking. Outcomes arrive on a flush
+    # worker thread, while the context keys belong to the main loop.
+    #
+    def request_context_keys_flush
+      @inbox.push(FlushContextsMessage.new, true)
+    rescue ThreadError
+      @context_keys_clear_pending.make_true
+      @config.logger.debug { "[LDClient] Event processor inbox is full; context keys will be forgotten before the next message is handled instead" }
     end
 
     def send_and_reset_diagnostics(outbox, diagnostic_event_workers)
