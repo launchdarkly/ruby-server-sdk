@@ -1489,6 +1489,14 @@ module LaunchDarkly
               expect(subject.fork_snapshot).not_to be_nil
             end
 
+            it "gives no snapshot after a commit fails to write all of the data" do
+              subject.apply(full_transfer, true)
+              allow(persistent_store).to receive(:init).and_raise(StandardError, "store is down")
+
+              expect(subject.commit).to be_a(StandardError)
+              expect(subject.fork_snapshot).to be_nil
+            end
+
             it "gives a snapshot again after a full transfer writes all of the data" do
               allow(persistent_store).to receive(:init).and_raise(StandardError, "store is down")
               subject.apply(full_transfer, true)

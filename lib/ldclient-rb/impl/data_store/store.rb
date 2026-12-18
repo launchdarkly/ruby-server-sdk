@@ -268,6 +268,8 @@ module LaunchDarkly
               @persistent_store.init(all_data)
               @persistent_store_behind = false
             rescue => e
+              # The caller logs the error.
+              @persistent_store_behind = true
               return e
             end
           end
