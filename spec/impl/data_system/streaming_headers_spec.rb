@@ -38,7 +38,7 @@ module LaunchDarkly
             update = synchronizer.send(:handle_error, error_with_fallback, "test-env-123", true)
 
             expect(update.fallback_to_fdv1).to be true
-            expect(update.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::OFF)
+            expect(update.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED)
             expect(update.environment_id).to eq("test-env-123")
           end
 

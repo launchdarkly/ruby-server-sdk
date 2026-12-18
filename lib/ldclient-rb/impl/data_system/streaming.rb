@@ -6,6 +6,7 @@ require "ldclient-rb/impl/data_system"
 require "ldclient-rb/impl/data_system/protocolv2"
 require "ldclient-rb/impl/data_system/polling"  # For shared constants
 require "ldclient-rb/data_system/streaming_data_source_builder"
+require "ldclient-rb/impl/retry_state"
 require "ldclient-rb/impl/util"
 require "concurrent"
 require "json"
@@ -48,6 +49,11 @@ module LaunchDarkly
           @diagnostic_accumulator = nil
           @connection_attempt_start_time = 0
           @connection_attempt_started_monotonic = nil
+
+          # Guards the reset timer, and makes each update the synchronizer yields atomic with it.
+          @lock = Mutex.new
+          # The timer that reports the reset threshold for the current healthy period, or nil.
+          @reset_timer = nil
         end
 
         #
@@ -63,6 +69,9 @@ module LaunchDarkly
         # sync begins the synchronization process for the data source, yielding
         # Update objects until the connection is closed or an unrecoverable error
         # occurs.
+        #
+        # The block runs on other threads while this synchronizer holds a lock, so it must not
+        # call back into this synchronizer or block.
         #
         # @param ss [LaunchDarkly::Interfaces::DataSystem::SelectorStore]
         # @yieldparam update [LaunchDarkly::Interfaces::DataSystem::Update]
@@ -122,7 +131,26 @@ module LaunchDarkly
                 log_connection_result(true)
                 @connection_attempt_started_monotonic = nil
 
-                yield update
+                @lock.synchronize do
+                  # The first VALID update on a stream starts a healthy period.
+                  if update.state == LaunchDarkly::Interfaces::DataSource::Status::VALID && @reset_timer.nil?
+                    timer = Concurrent::ScheduledTask.new(Impl::RetryState::STREAMING_RESET_INTERVAL) do
+                      @lock.synchronize do
+                        # A failure or a stop cancels the timer, but it can already be running.
+                        next unless @reset_timer.equal?(timer)
+
+                        yield LaunchDarkly::Interfaces::DataSystem::Update.new(
+                          state: LaunchDarkly::Interfaces::DataSource::Status::VALID,
+                          environment_id: envid,
+                          reset_threshold_met: true
+                        )
+                      end
+                    end
+                    @reset_timer = timer
+                    timer.execute
+                  end
+                  yield update
+                end
 
                 # When the FDv1 Fallback Directive rode along on a Valid update, close
                 # the stream so the primary synchronizer is stopped once the directive
@@ -135,31 +163,41 @@ module LaunchDarkly
                 end
               rescue JSON::ParserError => e
                 @logger.info { "[LDClient] Error parsing stream event; will restart stream: #{e}" }
-                yield LaunchDarkly::Interfaces::DataSystem::Update.new(
-                  state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
-                  error: LaunchDarkly::Interfaces::DataSource::ErrorInfo.new(
-                    LaunchDarkly::Interfaces::DataSource::ErrorInfo::INVALID_DATA,
-                    0,
-                    e.to_s,
-                    Time.now
-                  ),
-                  environment_id: envid
-                )
+                @lock.synchronize do
+                  # A failure ends the healthy period.
+                  @reset_timer&.cancel
+                  @reset_timer = nil
+                  yield LaunchDarkly::Interfaces::DataSystem::Update.new(
+                    state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
+                    error: LaunchDarkly::Interfaces::DataSource::ErrorInfo.new(
+                      LaunchDarkly::Interfaces::DataSource::ErrorInfo::INVALID_DATA,
+                      0,
+                      e.to_s,
+                      Time.now
+                    ),
+                    environment_id: envid
+                  )
+                end
 
                 # Re-raise the exception so the SSE implementation can catch it and restart the stream.
                 raise
               rescue => e
                 @logger.info { "[LDClient] Error while handling stream event; will restart stream: #{e}" }
-                yield LaunchDarkly::Interfaces::DataSystem::Update.new(
-                  state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
-                  error: LaunchDarkly::Interfaces::DataSource::ErrorInfo.new(
-                    LaunchDarkly::Interfaces::DataSource::ErrorInfo::UNKNOWN,
-                    0,
-                    e.to_s,
-                    Time.now
-                  ),
-                  environment_id: envid
-                )
+                @lock.synchronize do
+                  # A failure ends the healthy period.
+                  @reset_timer&.cancel
+                  @reset_timer = nil
+                  yield LaunchDarkly::Interfaces::DataSystem::Update.new(
+                    state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
+                    error: LaunchDarkly::Interfaces::DataSource::ErrorInfo.new(
+                      LaunchDarkly::Interfaces::DataSource::ErrorInfo::UNKNOWN,
+                      0,
+                      e.to_s,
+                      Time.now
+                    ),
+                    environment_id: envid
+                  )
+                end
 
                 # Re-raise the exception so the SSE implementation can catch it and restart the stream.
                 raise
@@ -176,7 +214,15 @@ module LaunchDarkly
               end
 
               update = handle_error(error, envid, fallback)
-              yield update if update
+              @lock.synchronize do
+                # A failure ends the healthy period.
+                @reset_timer&.cancel
+                @reset_timer = nil
+                yield update if update
+              end
+
+              # Stopping after the yield makes sure the update arrives before sync returns.
+              stop if update && (update.unexpected_failure || update.fallback_to_fdv1)
             end
 
             client.query_params do
@@ -203,6 +249,10 @@ module LaunchDarkly
         def stop
           @logger.info { "[LDClient] Stopping StreamingDataSourceV2 synchronizer" }
           @sse&.close
+          @lock.synchronize do
+            @reset_timer&.cancel
+            @reset_timer = nil
+          end
           @stopped.set
         end
 
@@ -315,36 +365,32 @@ module LaunchDarkly
             error_info = LaunchDarkly::Interfaces::DataSource::ErrorInfo.new(
               LaunchDarkly::Interfaces::DataSource::ErrorInfo::ERROR_RESPONSE,
               error.status,
-              Impl::Util.http_error_message(error.status, "stream connection", "will retry"),
+              nil,
               Time.now
             )
 
-            if fallback
-              update = LaunchDarkly::Interfaces::DataSystem::Update.new(
-                state: LaunchDarkly::Interfaces::DataSource::Status::OFF,
-                error: error_info,
-                fallback_to_fdv1: true,
-                environment_id: envid
-              )
-              stop
-              return update
-            end
-
             is_recoverable = Impl::Util.http_error_recoverable?(error.status)
 
-            update = LaunchDarkly::Interfaces::DataSystem::Update.new(
-              state: is_recoverable ? LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED : LaunchDarkly::Interfaces::DataSource::Status::OFF,
-              error: error_info,
-              environment_id: envid
-            )
-
-            unless is_recoverable
-              @logger.error { "[LDClient] #{error_info.message}" }
-              stop
-              return update
+            if fallback
+              return LaunchDarkly::Interfaces::DataSystem::Update.new(
+                state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
+                error: error_info,
+                fallback_to_fdv1: true,
+                environment_id: envid,
+                unexpected_failure: !is_recoverable
+              )
             end
 
-            @logger.warn { "[LDClient] #{error_info.message}" }
+            update = LaunchDarkly::Interfaces::DataSystem::Update.new(
+              state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
+              error: error_info,
+              environment_id: envid,
+              unexpected_failure: !is_recoverable
+            )
+
+            return update unless is_recoverable
+
+            @logger.warn { "[LDClient] #{Impl::Util.http_error_message(error.status, "stream connection", "will retry")}" }
 
           when SSE::Errors::HTTPContentTypeError, SSE::Errors::HTTPProxyError, SSE::Errors::ReadTimeoutError,
                SSE::Errors::StreamClosedByServerError

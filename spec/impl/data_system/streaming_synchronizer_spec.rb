@@ -484,6 +484,144 @@ change_set_builder, envid)
           end
         end
 
+        describe '#sync' do
+          let(:config) { LaunchDarkly::Config.new(logger: $null_log) }
+          let(:synchronizer) { LaunchDarkly::DataSystem::StreamingDataSourceBuilder.new.build(sdk_key, config) }
+
+          # A server intent that says the data is up to date.
+          let(:up_to_date) do
+            MockSSEEvent.new(
+              LaunchDarkly::Interfaces::DataSystem::EventName::SERVER_INTENT,
+              JSON.generate(
+                LaunchDarkly::Interfaces::DataSystem::ServerIntent.new(
+                  payload: LaunchDarkly::Interfaces::DataSystem::Payload.new(
+                    id: "id",
+                    target: 300,
+                    code: LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_NONE,
+                    reason: "up-to-date"
+                  )
+                ).to_h
+              )
+            )
+          end
+
+          # Replaces the SSE client with a double.
+          def with_handlers(synchronizer, updates)
+            handlers = {}
+            registered = Concurrent::Event.new
+            connection = double("connection")
+            # Records each handler that sync registers on the connection.
+            %i[on_connect on_event on_error query_params].each do |name|
+              allow(connection).to receive(name) { |&block| handlers[name] = block }
+            end
+            allow(SSE::Client).to receive(:new) do |_uri, **_opts, &block|
+              block.call(connection)
+              registered.set
+              double("SSE::Client", close: nil)
+            end
+
+            # Runs sync on a thread, because sync blocks until the synchronizer stops.
+            thread = Thread.new { synchronizer.sync(double("SelectorStore")) { |update| updates.update(update) } }
+            registered.wait(1)
+            begin
+              # Yields the recorded handlers, and the thread that runs sync.
+              yield handlers, thread
+            ensure
+              synchronizer.stop
+              thread.join(1)
+            end
+          end
+
+          it "reports an unexpected failure and ends sync on an unexpected status" do
+            updates = ListenerSpy.new
+
+            with_handlers(synchronizer, updates) do |handlers, thread|
+              # The stream connection gets a 401.
+              handlers[:on_error].call(SSE::Errors::HTTPStatusError.new(401, "Unauthorized", {}))
+
+              # Sync returns within a second, without a stop.
+              expect(thread.join(1)).not_to be_nil
+
+              # Sync yielded only one update.
+              expect(updates.statuses.length).to eq(1)
+
+              # The update reports the 401 as an unexpected failure.
+              failed = updates.statuses[0]
+              expect(failed.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED)
+              expect(failed.unexpected_failure).to be true
+              expect(failed.error.kind).to eq(LaunchDarkly::Interfaces::DataSource::ErrorInfo::ERROR_RESPONSE)
+              expect(failed.error.status_code).to eq(401)
+            end
+          end
+
+          it "reports both an unexpected failure and the fallback directive, and ends sync" do
+            updates = ListenerSpy.new
+
+            with_handlers(synchronizer, updates) do |handlers, thread|
+              # The stream connection gets a 401 that carries the fallback directive.
+              handlers[:on_error].call(SSE::Errors::HTTPStatusError.new(401, "Unauthorized", { LD_FD_FALLBACK_HEADER => "true" }))
+
+              # Sync returns within a second, without a stop.
+              expect(thread.join(1)).not_to be_nil
+
+              # Sync yielded only one update.
+              expect(updates.statuses.length).to eq(1)
+
+              # The update reports both the unexpected failure and the directive.
+              failed = updates.statuses[0]
+              expect(failed.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED)
+              expect(failed.unexpected_failure).to be true
+              expect(failed.fallback_to_fdv1).to be true
+            end
+          end
+
+          it "reports the reset threshold once the stream has been healthy for the reset interval" do
+            stub_const("LaunchDarkly::Impl::RetryState::STREAMING_RESET_INTERVAL", 0.1)
+            updates = ListenerSpy.new
+
+            with_handlers(synchronizer, updates) do |handlers, _thread|
+              # The stream delivers the server intent, and then nothing else.
+              handlers[:on_event].call(up_to_date)
+
+              # Sync yields a second update after the reset interval.
+              statuses = updates.wait_for_count(2)
+              expect(statuses.length).to eq(2)
+
+              # The first update does not report the reset threshold.
+              expect(statuses[0].reset_threshold_met).to be false
+
+              # The second update reports the reset threshold, with no change set.
+              expect(statuses[1].state).to eq(LaunchDarkly::Interfaces::DataSource::Status::VALID)
+              expect(statuses[1].reset_threshold_met).to be true
+              expect(statuses[1].change_set).to be_nil
+            end
+          end
+
+          it "measures the reset interval again after a failure" do
+            stub_const("LaunchDarkly::Impl::RetryState::STREAMING_RESET_INTERVAL", 0.2)
+            updates = ListenerSpy.new
+
+            with_handlers(synchronizer, updates) do |handlers, _thread|
+              # The stream delivers the server intent, and fails halfway through the reset interval.
+              handlers[:on_event].call(up_to_date)
+              sleep 0.1
+              handlers[:on_error].call(SSE::Errors::StreamClosedByServerError.new)
+
+              # The new stream delivers the server intent, and then nothing else.
+              handlers[:on_event].call(up_to_date)
+              restarted_at = Impl::Util.monotonic_seconds
+
+              # Sync yields a fourth update.
+              statuses = updates.wait_for_count(4)
+              expect(statuses.length).to eq(4)
+
+              # The fourth update reports the reset threshold a full interval after the new stream's server intent.
+              expect(statuses[3].reset_threshold_met).to be true
+              expect(Impl::Util.monotonic_seconds - restarted_at).to be >= 0.2
+            end
+          end
+        end
+
         describe 'SSE client options' do
           let(:config) { LaunchDarkly::Config.new(logger: $null_log) }
 

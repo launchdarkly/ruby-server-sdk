@@ -527,19 +527,29 @@ module LaunchDarkly
         # @return [String, nil] The environment ID
         attr_reader :environment_id
 
+        # @return [Boolean] True if this update reports an unexpected failure, such as an HTTP 401.
+        attr_reader :unexpected_failure
+
+        # @return [Boolean] True if the synchronizer has just met its retry reset threshold.
+        attr_reader :reset_threshold_met
+
         #
         # @param state [Symbol] The data source state ({LaunchDarkly::Interfaces::DataSource::Status})
         # @param change_set [ChangeSet, nil] The change set
         # @param error [LaunchDarkly::Interfaces::DataSource::ErrorInfo, nil] Error information
         # @param fallback_to_fdv1 [Boolean] Whether to fall back to FDv1
         # @param environment_id [String, nil] The environment ID
+        # @param unexpected_failure [Boolean] Whether the update reports an unexpected failure
+        # @param reset_threshold_met [Boolean] Whether the synchronizer has just met its retry reset threshold
         #
-        def initialize(state:, change_set: nil, error: nil, fallback_to_fdv1: false, environment_id: nil)
+        def initialize(state:, change_set: nil, error: nil, fallback_to_fdv1: false, environment_id: nil, unexpected_failure: false, reset_threshold_met: false)
           @state = state
           @change_set = change_set
           @error = error
           @fallback_to_fdv1 = fallback_to_fdv1
           @environment_id = environment_id
+          @unexpected_failure = unexpected_failure
+          @reset_threshold_met = reset_threshold_met
         end
       end
 
