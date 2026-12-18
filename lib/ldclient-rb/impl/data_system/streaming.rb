@@ -390,7 +390,7 @@ module LaunchDarkly
 
             return update unless is_recoverable
 
-            @logger.warn { "[LDClient] #{Impl::Util.http_error_message(error.status, "stream connection", "will retry")}" }
+            @logger.warn { "[LDClient] #{Impl::Util.http_error_message(error.status, 'stream connection', 'will retry')}" }
 
           when SSE::Errors::HTTPContentTypeError, SSE::Errors::HTTPProxyError, SSE::Errors::ReadTimeoutError,
                SSE::Errors::StreamClosedByServerError
