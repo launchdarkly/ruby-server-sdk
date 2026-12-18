@@ -508,6 +508,17 @@ module LaunchDarkly
                 end
               rescue => e
                 @logger.error { "[LDClient] Failed to build synchronizer: #{e.message}" }
+                # Nothing will update the data after this, so do not leave the
+                # status at VALID from an initializer or an earlier synchronizer.
+                @data_source_status_provider.update_status(
+                  LaunchDarkly::Interfaces::DataSource::Status::OFF,
+                  LaunchDarkly::Interfaces::DataSource::ErrorInfo.new(
+                    LaunchDarkly::Interfaces::DataSource::ErrorInfo::UNKNOWN,
+                    0,
+                    "Failed to build synchronizer: #{e.message}",
+                    Time.now
+                  )
+                )
                 break
               end
             end
