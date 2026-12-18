@@ -239,6 +239,44 @@ module LaunchDarkly
           fdv2.stop
         end
 
+        it "writes back again after a write back fails" do
+          persistent_store = StubFeatureStore.new
+
+          td_synchronizer = LaunchDarkly::Integrations::TestDataV2.data_source
+          td_synchronizer.update(td_synchronizer.flag("flagkey").on(true))
+
+          data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+            .initializers(nil)
+            .synchronizers([td_synchronizer.test_data_ds_builder])
+            .data_store(persistent_store, :read_write)
+            .build
+
+          # Each failed write logs an error, so this example uses a silent logger.
+          fdv2 = FDv2.new(sdk_key, LaunchDarkly::Config.new(logger: $null_log), data_system_config)
+          expect(fdv2.start.wait(2)).to be true
+
+          # The failed upsert marks the store unavailable. The availability check then succeeds,
+          # but the write back fails, so the store is unavailable again.
+          persistent_store.fail_writes = true
+          persistent_store.reset_operation_tracking
+          td_synchronizer.update(td_synchronizer.flag("other").on(true))
+
+          deadline = Time.now + 2
+          sleep 0.01 while persistent_store.init_called_count.zero? && Time.now < deadline
+          expect(persistent_store.init_called_count).to be > 0
+          expect(persistent_store.get_data_snapshot[LaunchDarkly::Impl::DataStore::FEATURES]).not_to have_key(:other)
+
+          # The store accepts writes again. The next availability check starts a write back that
+          # succeeds.
+          persistent_store.fail_writes = false
+
+          deadline = Time.now + 2
+          sleep 0.01 while !persistent_store.get_data_snapshot[LaunchDarkly::Impl::DataStore::FEATURES].key?(:other) && Time.now < deadline
+          expect(persistent_store.get_data_snapshot[LaunchDarkly::Impl::DataStore::FEATURES]).to have_key(:other)
+
+          fdv2.stop
+        end
+
         it "does not rewrite the store for a recovery status that arrives after stop" do
           persistent_store = StubFeatureStore.new
 

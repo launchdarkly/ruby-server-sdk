@@ -106,6 +106,23 @@ module LaunchDarkly
           end
         end
 
+        describe "#all_including_deleted" do
+          it "returns empty hash when no data" do
+            expect(subject.all_including_deleted(FEATURES)).to eq({})
+          end
+
+          it "returns the deleted items that all leaves out, with the version of each deletion" do
+            subject.set_basis({ FEATURES => { flag_key.to_sym => flag } })
+            subject.apply_delta({ FEATURES => { "deleted-flag": { key: "deleted-flag", version: 3, deleted: true } } })
+
+            result = subject.all_including_deleted(FEATURES)
+            expect(result.keys).to contain_exactly(flag_key.to_sym, :"deleted-flag")
+            expect(result[:"deleted-flag"][:deleted]).to be true
+            expect(result[:"deleted-flag"][:version]).to eq(3)
+            expect(subject.all(FEATURES).keys).to contain_exactly(flag_key.to_sym)
+          end
+        end
+
         describe "#set_basis" do
           it "initializes the store with valid data" do
             collections = {

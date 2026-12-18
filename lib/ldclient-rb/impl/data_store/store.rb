@@ -167,10 +167,12 @@ module LaunchDarkly
             return nil unless should_persist?
 
             begin
-              # Get all data from memory store and write to persistent store
+              # Get all data from memory store and write to persistent store. Include the deleted
+              # items, so that the persistent store keeps the version of each deletion and an older
+              # update cannot add the item again.
               all_data = {}
               [FEATURES, SEGMENTS].each do |kind|
-                all_data[kind] = @memory_store.all(kind)
+                all_data[kind] = @memory_store.all_including_deleted(kind)
               end
               @persistent_store.init(all_data)
             rescue => e
@@ -284,8 +286,15 @@ module LaunchDarkly
           # loop on this very call.
           disable_persistent_cache
 
-          # Persist to persistent store if configured and writable
-          @persistent_store.init(collections) if should_persist?
+          # Persist to persistent store if configured and writable. A failed write does not fail the
+          # changeset, because the memory store already has the data.
+          if should_persist?
+            begin
+              @persistent_store.init(collections)
+            rescue => e
+              log_persistent_write_failure(e)
+            end
+          end
 
           # Send change events if we had listeners
           if old_data
@@ -324,10 +333,16 @@ module LaunchDarkly
           @persist = persist
           update_read_state(selector: selector || LaunchDarkly::Interfaces::DataSystem::Selector.no_selector)
 
+          # A failed write does not fail the changeset, because the memory store already has the
+          # data. The other items are still written, because a failure can apply to one item only.
           if should_persist?
             collections.each do |kind, kind_data|
               kind_data.each do |_key, item|
-                @persistent_store.upsert(kind, item)
+                begin
+                  @persistent_store.upsert(kind, item)
+                rescue => e
+                  log_persistent_write_failure(e)
+                end
               end
             end
           end
@@ -369,6 +384,19 @@ module LaunchDarkly
         end
 
         #
+        # Logs a failed write to the persistent store. The SDK continues to serve evaluations from
+        # the memory store. If the store supports status monitoring, the store wrapper marks the store
+        # unavailable. When the store is available again, the outage recovery writes the memory
+        # store to it.
+        #
+        # @param error [Exception] the error from the persistent store
+        # @return [void]
+        #
+        private def log_persistent_write_failure(error)
+          @logger.error { "[LDClient] Failed to write to the persistent store: #{error.message}" }
+        end
+
+        #
         # Returns whether data should be persisted to the persistent store.
         #
         # @return [Boolean]
@@ -394,7 +422,9 @@ module LaunchDarkly
             if change.action == LaunchDarkly::Interfaces::DataSystem::ChangeType::PUT && !change.object.nil?
               all_data[kind][change.key] = change.object
             elsif change.action == LaunchDarkly::Interfaces::DataSystem::ChangeType::DELETE
-              all_data[kind][change.key] = { key: change.key, deleted: true, version: change.version }
+              # The key in an item is a string, as in the items that LaunchDarkly sends. A persistent
+              # store compares this key with the keys that it reads back from its database.
+              all_data[kind][change.key] = { key: change.key.to_s, deleted: true, version: change.version }
             end
           end
 
