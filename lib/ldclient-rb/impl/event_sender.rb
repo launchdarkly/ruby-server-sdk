@@ -9,7 +9,9 @@ require "zlib"
 
 module LaunchDarkly
   module Impl
-    EventSenderResult = Struct.new(:success, :must_shutdown, :time_from_server)
+    # unexpected_failure is true when delivery was refused with an unexpected error, such as an
+    # invalid SDK key; the event processor then backs off instead of trying again at the next flush.
+    EventSenderResult = Struct.new(:success, :unexpected_failure, :time_from_server)
 
     class EventSender
       CURRENT_SCHEMA_VERSION = 4
@@ -102,13 +104,18 @@ module LaunchDarkly
               end
               return EventSenderResult.new(true, false, res_time)
             end
-            must_shutdown = !Impl::Util.http_error_recoverable?(status)
-            can_retry = !must_shutdown && attempt == 0
-            message = Impl::Util.http_error_message(status, "event delivery", can_retry ? "will retry" : "some events were dropped")
-            @logger.error { "[LDClient] #{message}" }
-            if must_shutdown
+            error_description = Impl::Util.http_error_description(status, is_diagnostic ? "diagnostic event delivery" : "event delivery")
+            if status == 413
+              # Only this payload is too large: drop it without retrying, and leave delivery enabled
+              # so that later, smaller payloads can still succeed.
+              @logger.warn { "[LDClient] #{error_description} - the payload was too large; it was dropped and not retried" }
+              return EventSenderResult.new(false, false, nil)
+            end
+            if Impl::Util.classify_http_status(status) == :unexpected
+              @logger.error { "[LDClient] #{error_description} - the payload will not be retried" }
               return EventSenderResult.new(false, true, nil)
             end
+            @logger.warn { "[LDClient] #{error_description} - #{attempt == 0 ? 'will retry' : 'some events were dropped'}" }
           end
           # used up our retries
           EventSenderResult.new(false, false, nil)
