@@ -1,5 +1,7 @@
 require "capturing_logger"
+require "http_util"
 require "mock_components"
+require "override_test_components"
 require "spec_helper"
 
 module LaunchDarkly
@@ -227,6 +229,160 @@ module LaunchDarkly
           # The parent process was not forked, so it must not warn.
           client.variation("flag", context, false)
           expect(fork_warnings(logger)).to be_empty
+        ensure
+          client.close
+        end
+      end
+    end
+  end
+
+  describe "LDClient postfork with FDv2" do
+    let(:context) { basic_context }
+    let(:parent_selector) { Interfaces::DataSystem::Selector.new(state: "p:parent:7", version: 7) }
+    let(:flag) { { key: "flag", version: 3, on: true, fallthrough: { variation: 1 }, variations: [false, true] } }
+
+    # An initializer that counts its fetches. The count shows if the child downloaded the full data again.
+    class ForkCountingInitializer < TestDataInitializer
+      attr_reader :fetch_count
+
+      def initialize(**kwargs)
+        super(**kwargs)
+        @fetch_count = Concurrent::AtomicFixnum.new(0)
+      end
+
+      def fetch(selector_store)
+        @fetch_count.increment
+        super
+      end
+    end
+
+    def fdv2_config(initializer, synchronizer)
+      data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+        .initializers([initializer])
+        .synchronizers([synchronizer])
+        .build
+      Config.new(data_system_config: data_system_config, send_events: false, logger: $null_log)
+    end
+
+    def pretend_forked
+      real_pid = Process.pid
+      allow(Process).to receive(:pid).and_return(real_pid + 1)
+    end
+
+    # Waits until the server has the given number of requests, and returns them.
+    def await_requests(server, count, timeout = 5)
+      deadline = Time.now + timeout
+      sleep 0.01 while server.requests.length < count && Time.now < deadline
+      expect(server.requests.length).to eq(count)
+      server.requests
+    end
+
+    it "resumes the stream from the inherited selector without fetching the full data again" do
+      initializer = ForkCountingInitializer.new(flags: { flag: flag }, selector: parent_selector)
+      with_server do |server|
+        # An unrecoverable error stops each streaming synchronizer after its first request. Thus the parent and
+        # the child each send exactly one request.
+        server.setup_status_response("/sdk/stream", 401)
+        synchronizer = LaunchDarkly::DataSystem::StreamingDataSourceBuilder.new.base_uri(server.base_uri.to_s)
+        client = LDClient.new(sdk_key, fdv2_config(initializer, synchronizer), 5)
+        begin
+          parent_request = await_requests(server, 1)[0]
+          expect(parent_request.query["basis"]).to eq("p:parent:7")
+
+          pretend_forked
+          client.postfork(0)
+
+          expect(client.variation("flag", context, false)).to be true
+          child_request = await_requests(server, 2)[1]
+          expect(child_request.query["basis"]).to eq("p:parent:7")
+          expect(initializer.fetch_count.value).to eq(1)
+        ensure
+          client.close
+        end
+      end
+    end
+
+    it "serves the inherited data before the synchronizer delivers anything" do
+      initializer = ForkCountingInitializer.new(flags: { flag: flag }, selector: parent_selector)
+      client = LDClient.new(sdk_key, fdv2_config(initializer, HangingSynchronizer.new), 5)
+      begin
+        pretend_forked
+        client.postfork(0)
+
+        expect(client.initialized?).to be true
+        expect(client.variation("flag", context, false)).to be true
+      ensure
+        client.close
+      end
+    end
+
+    it "starts in full when a thread held the memory store write lock at fork time" do
+      initializer = ForkCountingInitializer.new(flags: { flag: flag }, selector: parent_selector)
+      client = LDClient.new(sdk_key, fdv2_config(initializer, HangingSynchronizer.new), 5)
+      begin
+        data_store = client.instance_variable_get(:@data_system).instance_variable_get(:@store)
+        lock = data_store.instance_variable_get(:@memory_store).instance_variable_get(:@lock)
+        # The test thread takes the write lock, as a stream thread does while it applies data.
+        lock.acquire_write_lock
+
+        pretend_forked
+        client.postfork(5)
+        lock.release_write_lock
+
+        expect(initializer.fetch_count.value).to eq(2)
+        expect(client.variation("flag", context, false)).to be true
+      ensure
+        client.close
+      end
+    end
+
+    it "starts in full when the inherited data cannot be copied" do
+      initializer = ForkCountingInitializer.new(flags: { flag: flag }, selector: parent_selector)
+      client = LDClient.new(sdk_key, fdv2_config(initializer, HangingSynchronizer.new), 5)
+      parent_data_system = client.instance_variable_get(:@data_system)
+      begin
+        allow(parent_data_system).to receive(:fork_snapshot).and_raise(StandardError, "boom")
+
+        pretend_forked
+        client.postfork(5)
+
+        expect(client.instance_variable_get(:@data_system)).not_to be(parent_data_system)
+        expect(initializer.fetch_count.value).to eq(2)
+        expect(client.variation("flag", context, false)).to be true
+      ensure
+        parent_data_system.stop
+        client.close
+      end
+    end
+
+    context "with a real fork" do
+      it "evaluates with the inherited data in the child" do
+        skip "fork is not supported on this platform" unless RUBY_ENGINE != "jruby" && Process.respond_to?(:fork)
+
+        initializer = ForkCountingInitializer.new(flags: { flag: flag }, selector: parent_selector)
+        client = LDClient.new(sdk_key, fdv2_config(initializer, HangingSynchronizer.new), 5)
+        begin
+          reader, writer = IO.pipe
+          pid = fork do
+            # exit! skips the at_exit hooks of RSpec and SimpleCov in the child.
+            begin
+              reader.close
+              client.postfork(0)
+              value = client.variation("flag", context, false)
+              writer.write("#{value},#{initializer.fetch_count.value}")
+            rescue Exception => e # rubocop:disable Lint/RescueException
+              writer.write("error: #{e.class}: #{e.message}")
+            ensure
+              writer.close
+              exit!(0)
+            end
+          end
+          writer.close
+          output = reader.read
+          reader.close
+          Process.wait(pid)
+
+          expect(output).to eq("true,1")
         ensure
           client.close
         end
