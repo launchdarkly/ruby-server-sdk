@@ -377,20 +377,27 @@ module LaunchDarkly
       context = !@config.omit_anonymous_contexts ? event.context : event.context.without_anonymous_contexts
       return unless context.valid?
 
-      return if notice_context(context)
-      return if event.is_a?(LaunchDarkly::Impl::IdentifyEvent)
+      # An identify event never produces an index event, so seeing a context again
+      # through identify is not a deduplication. It still marks the context as seen.
+      is_identify = event.is_a?(LaunchDarkly::Impl::IdentifyEvent)
+      return if notice_context(context, !is_identify)
+      return if is_identify
 
       yield context unless block.nil?
     end
 
     #
     # Add to the set of contexts we've noticed, and return true if the context
-    # was already known to us.
+    # was already known to us. Only events that can produce an index event count
+    # as deduplications; pass false for identify events.
     # @param context [LaunchDarkly::LDContext]
+    # @param counts_deduplication [Boolean]
     # @return [Boolean]
     #
-    def notice_context(context)
+    def notice_context(context, counts_deduplication)
       known = @context_keys.add(context.fully_qualified_key)
+      return known unless counts_deduplication
+
       @deduplicated_contexts += 1 if known
       known
     end

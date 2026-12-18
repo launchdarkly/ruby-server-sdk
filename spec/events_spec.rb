@@ -917,6 +917,22 @@ module LaunchDarkly
           })
         end
       end
+
+      it "does not count deduplicated contexts for identify events" do
+        with_diagnostic_processor_and_sender(diagnostic_config) do |ep, sender|
+          sender.diagnostic_payloads.pop
+
+          ep.record_identify_event(context)
+          ep.record_identify_event(context)
+          flush_and_get_events(ep, sender)
+
+          periodic_event = sender.diagnostic_payloads.pop
+          expect(periodic_event).to include({
+            kind: 'diagnostic',
+            deduplicatedUsers: 0,
+          })
+        end
+      end
     end
 
     #
