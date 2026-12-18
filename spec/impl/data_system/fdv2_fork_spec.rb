@@ -195,7 +195,12 @@ module LaunchDarkly
             initializer = FDv1DirectiveInitializer.new(flags: { flag: flag }, selector: parent_selector)
             parent = start_parent(build_config(initializer, SelectorRecordingSynchronizer.new))
             begin
-              # With no FDv1 synchronizer, the data system goes off and keeps the data and the selector.
+              # With no FDv1 synchronizer, the data system goes off and keeps the data and the selector. The ready
+              # event fires when the store takes the initializer data. The main loop goes off after that, so wait.
+              deadline = Time.now + 2
+              until parent.data_source_status_provider.status.state == Interfaces::DataSource::Status::OFF || Time.now > deadline
+                sleep 0.01
+              end
               expect(parent.data_source_status_provider.status.state).to eq(Interfaces::DataSource::Status::OFF)
               expect(parent.instance_variable_get(:@store).selector).to eq(parent_selector)
               expect(parent.fork_snapshot).to be_nil
