@@ -375,6 +375,78 @@ module LaunchDarkly
           end
         end
 
+        describe "status seen by the next synchronizer" do
+          # fallback_condition fires only for INITIALIZING and INTERRUPTED, so the status a failed
+          # synchronizer leaves behind decides whether the next one can ever fall back. These specs
+          # capture the status at the moment the next synchronizer starts.
+          def failing_synchronizer(name, *updates)
+            sync = double(name)
+            allow(sync).to receive(:name).and_return(name)
+            allow(sync).to receive(:stop)
+            stub = allow(sync).to receive(:sync)
+            updates.reduce(stub) { |s, u| s.and_yield(u) }
+            sync
+          end
+
+          def capturing_synchronizer(fdv2_ref, seen)
+            sync = double("capturing")
+            allow(sync).to receive(:name).and_return("capturing")
+            allow(sync).to receive(:stop)
+            allow(sync).to receive(:sync) { seen.set(fdv2_ref.value.data_source_status_provider.status) }
+            sync
+          end
+
+          def run_and_capture(initializers, first)
+            fdv2_ref = Concurrent::AtomicReference.new
+            seen = Concurrent::IVar.new
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .initializers(initializers)
+              .synchronizers([MockBuilder.new(first), MockBuilder.new(capturing_synchronizer(fdv2_ref, seen))])
+              .build
+            fdv2_ref.set(FDv2.new(sdk_key, config, data_system_config))
+            fdv2_ref.value.start
+            status = seen.value(5)
+            fdv2_ref.value.stop
+            status
+          end
+
+          let(:off_update) do
+            LaunchDarkly::Interfaces::DataSystem::Update.new(
+              state: LaunchDarkly::Interfaces::DataSource::Status::OFF,
+              error: LaunchDarkly::Interfaces::DataSource::ErrorInfo.new(
+                LaunchDarkly::Interfaces::DataSource::ErrorInfo::ERROR_RESPONSE, 401, "unauthorized", Time.now
+              )
+            )
+          end
+
+          it "is INITIALIZING after a permanent failure before initialization" do
+            status = run_and_capture(nil, failing_synchronizer("off", off_update))
+
+            expect(status.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INITIALIZING)
+            expect(status.last_error.status_code).to eq(401)
+          end
+
+          it "is INTERRUPTED after a permanent failure once initialized" do
+            td = LaunchDarkly::Integrations::TestDataV2.data_source
+            td.update(td.flag("flagkey").on(true))
+            valid = LaunchDarkly::Interfaces::DataSystem::Update.new(state: LaunchDarkly::Interfaces::DataSource::Status::VALID)
+
+            status = run_and_capture([td.test_data_ds_builder], failing_synchronizer("off", valid, off_update))
+
+            expect(status.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED)
+            expect(status.last_error.status_code).to eq(401)
+          end
+
+          it "is INTERRUPTED after a synchronizer ends without reporting a state" do
+            valid = LaunchDarkly::Interfaces::DataSystem::Update.new(state: LaunchDarkly::Interfaces::DataSource::Status::VALID)
+
+            status = run_and_capture(nil, failing_synchronizer("ends", valid))
+
+            expect(status.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED)
+            expect(status.last_error.message).to include("shut down unexpectedly")
+          end
+        end
+
         describe "shutdown when both synchronizers fail" do
           it "shuts down data source when both primary and secondary fail" do
             mock_primary = double("primary_synchronizer")

@@ -585,8 +585,14 @@ module LaunchDarkly
                 valid = update.state == LaunchDarkly::Interfaces::DataSource::Status::VALID
                 record_environment_id(update.environment_id) if valid
 
-                # Update status
-                @data_source_status_provider.update_status(update.state, update.error)
+                # Report an OFF from one synchronizer as INTERRUPTED: the data system as a whole is
+                # off only when no synchronizer is left. Leaving the status OFF would also stall the
+                # next synchronizer, because fallback_condition never fires for OFF. Before the first
+                # valid payload, the status provider keeps INTERRUPTED as INITIALIZING, so the next
+                # synchronizer still gets the 10-second initialization window.
+                state = update.state
+                state = LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED if state == LaunchDarkly::Interfaces::DataSource::Status::OFF
+                @data_source_status_provider.update_status(state, update.error)
 
                 @ready_event.set if valid
               else
@@ -608,6 +614,7 @@ module LaunchDarkly
             end
           rescue => e
             @logger.error { "[LDClient] Error consuming synchronizer results: #{e.message}" }
+            mark_synchronizer_interrupted("Error consuming synchronizer results: #{e.message}")
             return SyncResult::REMOVE
           ensure
             synchronizer.stop
@@ -615,7 +622,28 @@ module LaunchDarkly
             sync_reader.join(0.5) if sync_reader.alive?
           end
 
+          # The synchronizer ended on its own. Unless the data system is stopping, mark the status
+          # INTERRUPTED so a stale VALID cannot keep the next synchronizer from falling back.
+          mark_synchronizer_interrupted("Synchronizer #{synchronizer.name} shut down unexpectedly") unless @stop_event.set?
           SyncResult::REMOVE
+        end
+
+        #
+        # Marks the data source INTERRUPTED after a synchronizer fails without reporting a state.
+        #
+        # @param message [String]
+        # @return [void]
+        #
+        def mark_synchronizer_interrupted(message)
+          @data_source_status_provider.update_status(
+            LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
+            LaunchDarkly::Interfaces::DataSource::ErrorInfo.new(
+              LaunchDarkly::Interfaces::DataSource::ErrorInfo::UNKNOWN,
+              0,
+              message,
+              Time.now
+            )
+          )
         end
 
         #

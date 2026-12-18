@@ -1,5 +1,3 @@
 # Read only by the v3 job of .github/workflows/nightly-contract-tests.yml.
 # A todo in the Ruby project tracks fixing each of these.
 #
-# The SDK doesn't fall back to the third synchronizer (SSFDV2 1.2).
-streaming/fdv2/permanent fallback with recovery
