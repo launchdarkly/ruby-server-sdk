@@ -652,7 +652,7 @@ module LaunchDarkly
               end
             end
           rescue => e
-            @logger.error { "[LDClient] Error consuming synchronizer results: #{e.message}" }
+            @logger.error { "[LDClient] Error running synchronizer '#{synchronizer.name}': #{e.message}" }
             error_info = LaunchDarkly::Interfaces::DataSource::ErrorInfo.new(LaunchDarkly::Interfaces::DataSource::ErrorInfo::UNKNOWN, 0, e.message, Time.now)
             @data_source_status_provider.update_status(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED, error_info)
             park_current(synchronizers, synchronizer.name, error_info)
