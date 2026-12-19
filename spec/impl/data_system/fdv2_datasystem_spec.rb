@@ -1420,6 +1420,52 @@ module LaunchDarkly
               fdv2.stop
             end
           end
+
+          it "does not report valid or signal readiness from a later retry reset" do
+            stopped = Concurrent::Event.new
+            synchronizer = double("bad-synchronizer", name: "bad-synchronizer")
+            allow(synchronizer).to receive(:stop) { stopped.set }
+            allow(synchronizer).to receive(:sync) do |_store, &block|
+              # The store rejects this update.
+              block.call(types::Update.new(state: LaunchDarkly::Interfaces::DataSource::Status::VALID, change_set: undecodable_change_set))
+              # The synchronizer then reports its retry reset with no change set.
+              block.call(types::Update.new(state: LaunchDarkly::Interfaces::DataSource::Status::VALID, reset_threshold_met: true))
+              # This failure marks the point at which the data system has handled the reset.
+              block.call(types::Update.new(
+                state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
+                error: LaunchDarkly::Interfaces::DataSource::ErrorInfo.new(LaunchDarkly::Interfaces::DataSource::ErrorInfo::UNKNOWN, 0, "marker", Time.now)
+              ))
+              stopped.wait
+            end
+
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .initializers(nil)
+              .synchronizers([MockBuilder.new(synchronizer)])
+              .build
+
+            marker_seen = Concurrent::Event.new
+            status_listener = Object.new
+            status_listener.define_singleton_method(:update) do |status|
+              marker_seen.set if status.last_error&.message == "marker"
+            end
+
+            fdv2 = FDv2.new(sdk_key, config, data_system_config)
+            fdv2.data_source_status_provider.add_listener(status_listener)
+
+            begin
+              ready_event = fdv2.start
+              # Wait for the data system to handle the marker failure.
+              expect(marker_seen.wait(2)).to be true
+
+              # The reset did not report VALID, so the state is still INITIALIZING.
+              expect(fdv2.data_source_status_provider.status.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INITIALIZING)
+
+              # The reset did not signal readiness.
+              expect(ready_event.set?).to be false
+            ensure
+              fdv2.stop
+            end
+          end
         end
 
         describe "data source status" do

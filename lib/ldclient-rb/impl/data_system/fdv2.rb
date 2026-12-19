@@ -594,6 +594,8 @@ module LaunchDarkly
               return SyncResult::FALLBACK if @stop_event.set?
 
               synchronizers.reset_current_park_count if update.reset_threshold_met
+              # A reset with no change set carries no data, so it changes neither the status nor readiness.
+              next if update.reset_threshold_met && update.change_set.nil?
 
               # Handle the update
               if update.change_set.nil? || @store.apply(update.change_set, true)
