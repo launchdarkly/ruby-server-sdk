@@ -365,7 +365,7 @@ module LaunchDarkly
             error_info = LaunchDarkly::Interfaces::DataSource::ErrorInfo.new(
               LaunchDarkly::Interfaces::DataSource::ErrorInfo::ERROR_RESPONSE,
               error.status,
-              nil,
+              Impl::Util.http_error_description(error.status, "stream connection"),
               Time.now
             )
 

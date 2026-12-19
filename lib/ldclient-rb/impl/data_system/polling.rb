@@ -188,7 +188,7 @@ module LaunchDarkly
                 error_info = LaunchDarkly::Interfaces::DataSource::ErrorInfo.new(
                   LaunchDarkly::Interfaces::DataSource::ErrorInfo::ERROR_RESPONSE,
                   result.exception.status,
-                  nil,
+                  Impl::Util.http_error_description(result.exception.status, "polling request"),
                   Time.now
                 )
 
