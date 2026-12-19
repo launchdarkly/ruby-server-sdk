@@ -560,6 +560,8 @@ module LaunchDarkly
               synchronizer.sync(@store) do |update|
                 action_queue.push(update)
               end
+            rescue => e
+              @logger.error { "[LDClient] Error running synchronizer '#{synchronizer.name}': #{e.message}" }
             ensure
               action_queue.push("quit")
             end

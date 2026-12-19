@@ -549,6 +549,55 @@ module LaunchDarkly
           end
         end
 
+        context "when a synchronizer raises from sync after being stopped" do
+          it "still restarts the synchronizer after its park ends" do
+            # Shortens the park.
+            stub_const("LaunchDarkly::Impl::RetryState::EXTENDED_INITIAL_DELAY", 0.2)
+            stub_const("LaunchDarkly::Impl::RetryState::EXTENDED_CEILING_DELAY", 0.2)
+
+            stopped = Concurrent::Event.new
+            raising = double("raising_synchronizer", name: "raising")
+            allow(raising).to receive(:stop) { stopped.set }
+            allow(raising).to receive(:sync) do |_store, &block|
+              block.call(LaunchDarkly::Interfaces::DataSystem::Update.new(state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED, unexpected_failure: true))
+              # The synchronizer raises a moment after it is stopped, while the data system waits for its thread.
+              stopped.wait
+              # Shorter than the data system's 0.5s join timeout.
+              sleep 0.05
+              raise IOError, "closed stream"
+            end
+
+            td = LaunchDarkly::Integrations::TestDataV2.data_source
+            td.update(td.flag("restarted-flag").on(true))
+
+            builder = double("builder")
+            # The first run raises after its unexpected failure, and the run after the park delivers the flag.
+            allow(builder).to receive(:build).and_return(raising, td.test_data_ds_builder.build(sdk_key, config))
+
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .initializers(nil)
+              .synchronizers([builder])
+              .build
+
+            flag_seen = Concurrent::Event.new
+            flag_listener = Object.new
+            flag_listener.define_singleton_method(:update) do |_flag_change|
+              flag_seen.set
+            end
+
+            fdv2 = FDv2.new(sdk_key, config, data_system_config)
+            fdv2.flag_change_broadcaster.add_listener(flag_listener)
+
+            fdv2.start
+            begin
+              # Wait for the flag from the run after the park.
+              expect(flag_seen.wait(2)).to be true
+            ensure
+              fdv2.stop
+            end
+          end
+        end
+
         context "when a condition is met" do
           it "falls back to the next synchronizer" do
             # Shortens the interval at which the conditions are checked.
