@@ -549,6 +549,59 @@ module LaunchDarkly
           end
         end
 
+        context "when an unexpected failure also reports a retry reset" do
+          it "parks the synchronizer and restarts it after its park ends" do
+            # Shortens the park.
+            stub_const("LaunchDarkly::Impl::RetryState::EXTENDED_INITIAL_DELAY", 0.2)
+            stub_const("LaunchDarkly::Impl::RetryState::EXTENDED_CEILING_DELAY", 0.2)
+            # Shortens the wait after a park.
+            stub_const("LaunchDarkly::Impl::DataSystem::SynchronizerList::FAILOVER_DELAY", 0.01)
+
+            stopped = Concurrent::Event.new
+            failing = double("failing_synchronizer", name: "failing")
+            allow(failing).to receive(:stop) { stopped.set }
+            allow(failing).to receive(:sync) do |_store, &block|
+              # One update reports both an unexpected failure and the retry reset.
+              block.call(LaunchDarkly::Interfaces::DataSystem::Update.new(
+                state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
+                unexpected_failure: true,
+                reset_threshold_met: true
+              ))
+              # The synchronizer keeps running until it is stopped.
+              stopped.wait
+            end
+
+            td = LaunchDarkly::Integrations::TestDataV2.data_source
+            td.update(td.flag("restarted-flag").on(true))
+
+            builder = double("builder")
+            # The first run fails, and the run after the park delivers the flag.
+            allow(builder).to receive(:build).and_return(failing, td.test_data_ds_builder.build(sdk_key, config))
+
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .initializers(nil)
+              .synchronizers([builder])
+              .build
+
+            flag_seen = Concurrent::Event.new
+            flag_listener = Object.new
+            flag_listener.define_singleton_method(:update) do |_flag_change|
+              flag_seen.set
+            end
+
+            fdv2 = FDv2.new(sdk_key, config, data_system_config)
+            fdv2.flag_change_broadcaster.add_listener(flag_listener)
+
+            fdv2.start
+            begin
+              # Wait for the flag from the run after the park.
+              expect(flag_seen.wait(2)).to be true
+            ensure
+              fdv2.stop
+            end
+          end
+        end
+
         context "when a synchronizer raises from sync after being stopped" do
           it "still restarts the synchronizer after its park ends" do
             # Shortens the park.
