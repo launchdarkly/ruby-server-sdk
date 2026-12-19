@@ -133,7 +133,7 @@ module LaunchDarkly
 
                 @lock.synchronize do
                   # The first VALID update on a stream starts a healthy period.
-                  if update.state == LaunchDarkly::Interfaces::DataSource::Status::VALID && @reset_timer.nil?
+                  if update.state == LaunchDarkly::Interfaces::DataSource::Status::VALID && @reset_timer.nil? && !@stopped.set?
                     timer = Concurrent::ScheduledTask.new(Impl::RetryState::STREAMING_RESET_INTERVAL) do
                       @lock.synchronize do
                         # A failure or a stop cancels the timer, but it can already be running.
@@ -252,8 +252,8 @@ module LaunchDarkly
           @lock.synchronize do
             @reset_timer&.cancel
             @reset_timer = nil
+            @stopped.set
           end
-          @stopped.set
         end
 
         #
