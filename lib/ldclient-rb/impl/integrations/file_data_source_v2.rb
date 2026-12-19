@@ -134,13 +134,14 @@ module LaunchDarkly
           unless initial_fetch.success?
             stop_listener
             yield LaunchDarkly::Interfaces::DataSystem::Update.new(
-              state: LaunchDarkly::Interfaces::DataSource::Status::OFF,
+              state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
               error: LaunchDarkly::Interfaces::DataSource::ErrorInfo.new(
                 LaunchDarkly::Interfaces::DataSource::ErrorInfo::INVALID_DATA,
                 0,
                 initial_fetch.error,
                 Time.now
-              )
+              ),
+              unexpected_failure: true
             )
             return
           end
@@ -160,13 +161,14 @@ module LaunchDarkly
               yield update
             rescue => e
               yield LaunchDarkly::Interfaces::DataSystem::Update.new(
-                state: LaunchDarkly::Interfaces::DataSource::Status::OFF,
+                state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
                 error: LaunchDarkly::Interfaces::DataSource::ErrorInfo.new(
                   LaunchDarkly::Interfaces::DataSource::ErrorInfo::UNKNOWN,
                   0,
                   "Error in file data synchronizer: #{e.message}",
                   Time.now
-                )
+                ),
+                unexpected_failure: true
               )
               break
             end

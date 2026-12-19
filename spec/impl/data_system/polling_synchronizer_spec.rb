@@ -266,6 +266,7 @@ module LaunchDarkly
               LaunchDarkly::Impl::DataSource::UnexpectedResponseError.new(408)
             )
 
+            # The requester returns a 408, then a successful response.
             synchronizer = PollingDataSource.new(
               0.01,
               ListBasedRequester.new([failure, polling_result]),
@@ -273,6 +274,7 @@ module LaunchDarkly
             )
             updates = []
 
+            # Run sync until it yields two updates.
             thread = Thread.new do
               synchronizer.sync(MockSelectorStore.new(LaunchDarkly::Interfaces::DataSystem::Selector.no_selector)) do |update|
                 updates << update
@@ -283,22 +285,25 @@ module LaunchDarkly
             thread.join(2)
             synchronizer.stop
 
+            # Sync yielded one update per response.
             expect(updates.length).to eq(2)
-            interrupted = updates[0]
-            valid = updates[1]
 
+            # The first update reports the 408 as a normal failure.
+            interrupted = updates[0]
             expect(interrupted.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED)
             expect(interrupted.error).not_to be_nil
             expect(interrupted.error.kind).to eq(LaunchDarkly::Interfaces::DataSource::ErrorInfo::ERROR_RESPONSE)
             expect(interrupted.error.status_code).to eq(408)
             expect(interrupted.fallback_to_fdv1).to eq(false)
             expect(interrupted.environment_id).to be_nil
+            expect(interrupted.unexpected_failure).to be false
 
+            # The second update reports the successful response.
+            valid = updates[1]
             expect(valid.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::VALID)
             expect(valid.error).to be_nil
             expect(valid.fallback_to_fdv1).to eq(false)
             expect(valid.environment_id).to be_nil
-
             expect(valid.change_set).not_to be_nil
             expect(valid.change_set.changes.length).to eq(1)
             expect(valid.change_set.intent_code).to eq(LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_FULL)
@@ -347,7 +352,8 @@ module LaunchDarkly
             end
           end
 
-          it "unrecoverable error shuts down" do
+          it "reports an unexpected failure and stops polling" do
+            # A 401, which is an unexpected failure.
             failure = LaunchDarkly::Result.fail(
               "error for test",
               LaunchDarkly::Impl::DataSource::UnexpectedResponseError.new(401)
@@ -360,24 +366,89 @@ module LaunchDarkly
             )
             updates = []
 
+            # Run sync, collecting every update it yields.
             thread = Thread.new do
               synchronizer.sync(MockSelectorStore.new(LaunchDarkly::Interfaces::DataSystem::Selector.no_selector)) do |update|
                 updates << update
               end
             end
 
+            # Sync returns within a second, without a stop.
+            expect(thread.join(1)).not_to be_nil
+
+            # Sync yielded only one update.
+            expect(updates.length).to eq(1)
+
+            # The update reports the 401 as an unexpected failure.
+            failed = updates[0]
+            expect(failed.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED)
+            expect(failed.unexpected_failure).to be true
+            expect(failed.error).not_to be_nil
+            expect(failed.error.kind).to eq(LaunchDarkly::Interfaces::DataSource::ErrorInfo::ERROR_RESPONSE)
+            expect(failed.error.status_code).to eq(401)
+            expect(failed.fallback_to_fdv1).to eq(false)
+            expect(failed.environment_id).to be_nil
+            expect(failed.change_set).to be_nil
+          end
+
+          it "reports both an unexpected failure and the fallback directive, and stops polling" do
+            # A 401 that carries the fallback directive.
+            failure = LaunchDarkly::Result.fail(
+              "error for test",
+              LaunchDarkly::Impl::DataSource::UnexpectedResponseError.new(401),
+              { LD_FD_FALLBACK_HEADER => 'true' }
+            )
+
+            synchronizer = PollingDataSource.new(0.01, ListBasedRequester.new([failure]), logger)
+            updates = []
+
+            # Run sync, collecting every update it yields.
+            thread = Thread.new do
+              synchronizer.sync(MockSelectorStore.new(LaunchDarkly::Interfaces::DataSystem::Selector.no_selector)) do |update|
+                updates << update
+              end
+            end
+
+            # Sync returns within a second, without a stop.
+            expect(thread.join(1)).not_to be_nil
+
+            # Sync yielded only one update.
+            expect(updates.length).to eq(1)
+
+            # The update reports both the unexpected failure and the directive.
+            expect(updates[0].state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED)
+            expect(updates[0].unexpected_failure).to be true
+            expect(updates[0].fallback_to_fdv1).to be true
+          end
+
+          it "reports the reset threshold on the second successful poll in a row" do
+            success = LaunchDarkly::Result.success(LaunchDarkly::Interfaces::DataSystem::ChangeSetBuilder.no_changes, {})
+            failure = LaunchDarkly::Result.fail(
+              "error for test",
+              LaunchDarkly::Impl::DataSource::UnexpectedResponseError.new(503)
+            )
+
+            # Three successes, a normal failure, then two more successes.
+            synchronizer = PollingDataSource.new(
+              0.01,
+              ListBasedRequester.new([success, success, success, failure, success, success]),
+              logger
+            )
+            updates = []
+
+            # Run sync until it yields six updates.
+            thread = Thread.new do
+              synchronizer.sync(MockSelectorStore.new(LaunchDarkly::Interfaces::DataSystem::Selector.no_selector)) do |update|
+                updates << update
+                break if updates.length >= 6
+              end
+            end
+
             thread.join(1)
             synchronizer.stop
 
-            expect(updates.length).to eq(1)
-            off = updates[0]
-            expect(off.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::OFF)
-            expect(off.error).not_to be_nil
-            expect(off.error.kind).to eq(LaunchDarkly::Interfaces::DataSource::ErrorInfo::ERROR_RESPONSE)
-            expect(off.error.status_code).to eq(401)
-            expect(off.fallback_to_fdv1).to eq(false)
-            expect(off.environment_id).to be_nil
-            expect(off.change_set).to be_nil
+            # Only the second success of each run reports the reset threshold.
+            expect(updates.map(&:reset_threshold_met)).to eq([false, true, false, false, false, true])
           end
 
           it "captures envid from success headers" do
@@ -493,6 +564,7 @@ module LaunchDarkly
 
           it "captures envid from error headers unrecoverable" do
             headers_error = { LD_ENVID_HEADER => 'test-env-401' }
+            # A 401 with an environment ID header.
             failure = LaunchDarkly::Result.fail(
               "error for test",
               LaunchDarkly::Impl::DataSource::UnexpectedResponseError.new(401),
@@ -506,6 +578,7 @@ module LaunchDarkly
             )
             updates = []
 
+            # Run sync, collecting every update it yields.
             thread = Thread.new do
               synchronizer.sync(MockSelectorStore.new(LaunchDarkly::Interfaces::DataSystem::Selector.no_selector)) do |update|
                 updates << update
@@ -515,13 +588,16 @@ module LaunchDarkly
             thread.join(1)
             synchronizer.stop
 
+            # Sync yielded only one update.
             expect(updates.length).to eq(1)
-            off = updates[0]
 
-            expect(off.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::OFF)
-            expect(off.environment_id).to eq('test-env-401')
-            expect(off.error).not_to be_nil
-            expect(off.error.status_code).to eq(401)
+            # The update carries the environment ID from the error response.
+            failed = updates[0]
+            expect(failed.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED)
+            expect(failed.unexpected_failure).to be true
+            expect(failed.environment_id).to eq('test-env-401')
+            expect(failed.error).not_to be_nil
+            expect(failed.error.status_code).to eq(401)
           end
 
           it "captures envid and fallback from error with fallback" do
@@ -529,6 +605,7 @@ module LaunchDarkly
               LD_ENVID_HEADER => 'test-env-503',
               LD_FD_FALLBACK_HEADER => 'true',
             }
+            # A 503 that carries the fallback directive.
             failure = LaunchDarkly::Result.fail(
               "error for test",
               LaunchDarkly::Impl::DataSource::UnexpectedResponseError.new(503),
@@ -542,22 +619,24 @@ module LaunchDarkly
             )
             updates = []
 
+            # Run sync until it yields one update.
             thread = Thread.new do
               synchronizer.sync(MockSelectorStore.new(LaunchDarkly::Interfaces::DataSystem::Selector.no_selector)) do |update|
                 updates << update
+                break
               end
             end
 
             thread.join(1)
             synchronizer.stop
 
+            # The update reports the directive on a normal failure.
             expect(updates.length).to eq(1)
-            off = updates[0]
-
-          # When fallback header is present, status is OFF (not INTERRUPTED)
-            expect(off.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::OFF)
-            expect(off.fallback_to_fdv1).to eq(true)
-            expect(off.environment_id).to eq('test-env-503')
+            failed = updates[0]
+            expect(failed.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED)
+            expect(failed.unexpected_failure).to be false
+            expect(failed.fallback_to_fdv1).to eq(true)
+            expect(failed.environment_id).to eq('test-env-503')
           end
 
           it "captures envid from generic error with headers" do
@@ -629,14 +708,15 @@ module LaunchDarkly
             synchronizer.stop
 
             expect(updates.length).to eq(1)
-            off = updates[0]
+            failed = updates[0]
 
-          # When fallback header is present on parse error, status is OFF
-            expect(off.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::OFF)
-            expect(off.fallback_to_fdv1).to eq(true)
-            expect(off.environment_id).to eq('test-env-parse-error')
-            expect(off.error).not_to be_nil
-            expect(off.error.kind).to eq(LaunchDarkly::Interfaces::DataSource::ErrorInfo::NETWORK_ERROR)
+            # The update reports the directive on a normal failure.
+            expect(failed.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED)
+            expect(failed.unexpected_failure).to be false
+            expect(failed.fallback_to_fdv1).to eq(true)
+            expect(failed.environment_id).to eq('test-env-parse-error')
+            expect(failed.error).not_to be_nil
+            expect(failed.error.kind).to eq(LaunchDarkly::Interfaces::DataSource::ErrorInfo::NETWORK_ERROR)
           end
 
           it "signals fallback on recoverable HTTP error with fallback header" do
@@ -670,15 +750,16 @@ module LaunchDarkly
             thread.join(1)
 
             expect(updates.length).to eq(1)
-            off = updates[0]
+            failed = updates[0]
 
-          # When fallback header is present on recoverable error, status is OFF
-            expect(off.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::OFF)
-            expect(off.fallback_to_fdv1).to eq(true)
-            expect(off.environment_id).to eq('test-env-408')
-            expect(off.error).not_to be_nil
-            expect(off.error.kind).to eq(LaunchDarkly::Interfaces::DataSource::ErrorInfo::ERROR_RESPONSE)
-            expect(off.error.status_code).to eq(408)
+            # The update reports the directive on a normal failure.
+            expect(failed.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED)
+            expect(failed.unexpected_failure).to be false
+            expect(failed.fallback_to_fdv1).to eq(true)
+            expect(failed.environment_id).to eq('test-env-408')
+            expect(failed.error).not_to be_nil
+            expect(failed.error.kind).to eq(LaunchDarkly::Interfaces::DataSource::ErrorInfo::ERROR_RESPONSE)
+            expect(failed.error.status_code).to eq(408)
           end
 
           it "uses data but signals fallback on successful response with fallback header" do
@@ -696,22 +777,24 @@ module LaunchDarkly
 
             synchronizer = PollingDataSource.new(
               0.01,
-              ListBasedRequester.new([success_result]),
+              ListBasedRequester.new([success_result, success_result]),
               logger
             )
             updates = []
 
+            # Run sync until it yields two updates.
             thread = Thread.new do
               synchronizer.sync(MockSelectorStore.new(LaunchDarkly::Interfaces::DataSystem::Selector.no_selector)) do |update|
                 updates << update
+                break if updates.length >= 2
               end
             end
 
-            sleep 0.1 # Give thread time to process first update
-            synchronizer.stop
             thread.join(1)
+            synchronizer.stop
 
-            expect(updates.length).to eq(1)
+            # Polling continued after the directive.
+            expect(updates.length).to eq(2)
             valid = updates[0]
 
             # Should use the data (VALID state) but signal future fallback

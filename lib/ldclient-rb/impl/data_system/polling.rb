@@ -6,6 +6,7 @@ require "ldclient-rb/impl/data_system"
 require "ldclient-rb/impl/data_system/protocolv2"
 require "ldclient-rb/data_system/polling_data_source_builder"
 require "ldclient-rb/impl/data_source/requestor"
+require "ldclient-rb/impl/retry_state"
 require "ldclient-rb/impl/util"
 require "concurrent"
 require "json"
@@ -173,50 +174,42 @@ module LaunchDarkly
         def sync(ss)
           @logger.info { "[LDClient] Starting PollingDataSourceV2 synchronizer" }
 
+          # The number of successful polls in a row.
+          successes = 0
+
           until @stop.set?
             result = @requester.fetch(ss.selector)
             fallback = LaunchDarkly::Impl::DataSystem.fdv1_fallback_requested?(result.headers)
             envid = LaunchDarkly::Impl::DataSystem.lookup_header(result.headers, LD_ENVID_HEADER)
 
             if !result.success?
+              successes = 0
               if result.exception.is_a?(LaunchDarkly::Impl::DataSource::UnexpectedResponseError)
                 error_info = LaunchDarkly::Interfaces::DataSource::ErrorInfo.new(
                   LaunchDarkly::Interfaces::DataSource::ErrorInfo::ERROR_RESPONSE,
                   result.exception.status,
-                  Impl::Util.http_error_message(
-                    result.exception.status, "polling request", "will retry"
-                  ),
+                  Impl::Util.http_error_description(result.exception.status, "polling request"),
                   Time.now
                 )
 
                 status_code = result.exception.status
                 if Impl::Util.http_error_recoverable?(status_code)
-                  # If fallback is requested, send OFF status to signal shutdown
-                  if fallback
-                    yield LaunchDarkly::Interfaces::DataSystem::Update.new(
-                      state: LaunchDarkly::Interfaces::DataSource::Status::OFF,
-                      error: error_info,
-                      environment_id: envid,
-                      fallback_to_fdv1: true
-                    )
-                    break
-                  end
-
                   yield LaunchDarkly::Interfaces::DataSystem::Update.new(
                     state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
                     error: error_info,
                     environment_id: envid,
-                    fallback_to_fdv1: false
+                    fallback_to_fdv1: fallback
                   )
                   break if @interrupt_event.wait(@poll_interval)
                   next
                 end
 
                 yield LaunchDarkly::Interfaces::DataSystem::Update.new(
-                  state: LaunchDarkly::Interfaces::DataSource::Status::OFF,
+                  state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
                   error: error_info,
                   environment_id: envid,
-                  fallback_to_fdv1: fallback
+                  fallback_to_fdv1: fallback,
+                  unexpected_failure: true
                 )
                 break
               end
@@ -228,33 +221,23 @@ module LaunchDarkly
                 Time.now
               )
 
-            # If fallback is requested, send OFF status to signal shutdown
-              if fallback
-                yield LaunchDarkly::Interfaces::DataSystem::Update.new(
-                  state: LaunchDarkly::Interfaces::DataSource::Status::OFF,
-                  error: error_info,
-                  environment_id: envid,
-                  fallback_to_fdv1: true
-                )
-                break
-              end
-
               yield LaunchDarkly::Interfaces::DataSystem::Update.new(
                 state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
                 error: error_info,
                 environment_id: envid,
-                fallback_to_fdv1: false
+                fallback_to_fdv1: fallback
               )
             else
+              successes += 1
               yield LaunchDarkly::Interfaces::DataSystem::Update.new(
                 state: LaunchDarkly::Interfaces::DataSource::Status::VALID,
                 change_set: result.value,
                 environment_id: envid,
-                fallback_to_fdv1: fallback
+                fallback_to_fdv1: fallback,
+                reset_threshold_met: successes == Impl::RetryState::POLLING_RESET_SUCCESSES
               )
             end
 
-            break if fallback
             break if @interrupt_event.wait(@poll_interval)
           end
         ensure
