@@ -440,7 +440,8 @@ EOF
 
           update = first_sync_update(source)
 
-          expect(update.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::OFF)
+          expect(update.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED)
+          expect(update.unexpected_failure).to be true
         end
 
         it "yields the file data if the file watcher cannot start" do
