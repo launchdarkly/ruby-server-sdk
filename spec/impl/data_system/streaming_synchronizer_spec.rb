@@ -639,6 +639,24 @@ change_set_builder, envid)
             end
           end
 
+          it "does not record a successful stream init for a goodbye directive" do
+            diagnostic_accumulator = double("DiagnosticAccumulator")
+            # The stream init must not be recorded.
+            expect(diagnostic_accumulator).not_to receive(:record_stream_init)
+            synchronizer.set_diagnostic_accumulator(diagnostic_accumulator)
+            updates = ListenerSpy.new
+
+            with_handlers(synchronizer, updates) do |handlers, _thread|
+              # The first event on the stream is a goodbye that carries the directive.
+              handlers[:on_event].call(
+                MockSSEEvent.new(LaunchDarkly::Interfaces::DataSystem::EventName::GOODBYE, JSON.generate({ reason: "fdv1", protocolFallbackTTL: 60 }))
+              )
+
+              # The goodbye was handled, and reported the directive.
+              expect(updates.statuses.map(&:fallback_to_fdv1)).to eq([true])
+            end
+          end
+
           it "reports the reset threshold once the stream has been healthy for the reset interval" do
             stub_const("LaunchDarkly::Impl::RetryState::STREAMING_RESET_INTERVAL", 0.1)
             updates = ListenerSpy.new

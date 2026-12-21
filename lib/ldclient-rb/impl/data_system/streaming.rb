@@ -133,8 +133,10 @@ module LaunchDarkly
                 update = process_message(event, change_set_builder, envid, fdv1_fallback_pending: fdv1_fallback_pending, fdv1_fallback_ttl: fdv1_fallback_ttl)
                 next unless update
 
-                log_connection_result(true)
-                @connection_attempt_started_monotonic = nil
+                if update.state == LaunchDarkly::Interfaces::DataSource::Status::VALID
+                  log_connection_result(true)
+                  @connection_attempt_started_monotonic = nil
+                end
 
                 @lock.synchronize do
                   # The first VALID update on a stream starts a healthy period.
