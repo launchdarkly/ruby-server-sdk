@@ -1206,6 +1206,48 @@ module LaunchDarkly
             end
           end
 
+          it "waits out the server's Fallback TTL" do
+            # An initializer error accompanied by fallback_to_fdv1 with a 0.2-second TTL.
+            error_fetch = LaunchDarkly::Interfaces::DataSystem::FetchResult.new(
+              result: LaunchDarkly::Result.fail(
+                "boom",
+                LaunchDarkly::Impl::DataSource::UnexpectedResponseError.new(500)
+              ),
+              fallback_to_fdv1: true,
+              fallback_ttl: 0.2
+            )
+
+            # An FDv2 synchronizer that delivers a flag.
+            td = LaunchDarkly::Integrations::TestDataV2.data_source
+            td.update(td.flag("fdv2flag").on(true))
+
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .initializers([StubInitializerBuilder.new(error_fetch)])
+              .synchronizers([td.test_data_ds_builder])
+              .build
+
+            flag_seen = Concurrent::Event.new
+            flag_listener = Object.new
+            flag_listener.define_singleton_method(:update) do |_flag_change|
+              flag_seen.set
+            end
+
+            fdv2 = FDv2.new(sdk_key, config, data_system_config)
+            fdv2.flag_change_broadcaster.add_listener(flag_listener)
+
+            started = Impl::Util.monotonic_seconds
+            fdv2.start
+            begin
+              # Wait for the flag from the FDv2 synchronizer.
+              expect(flag_seen.wait(2)).to be true
+
+              # The flag arrived after the server's Fallback TTL, which is not jittered.
+              expect(Impl::Util.monotonic_seconds - started).to be >= 0.2
+            ensure
+              fdv2.stop
+            end
+          end
+
           context "with no FDv2 synchronizer configured" do
             # The synchronizer phase runs on its own thread after the ready event, so the tests
             # wait on this event to make sure that the FDv1 fallback does not start later.
@@ -1374,15 +1416,13 @@ module LaunchDarkly
           end
 
           it "returns to the FDv2 synchronizers when the Fallback TTL ends" do
-            # Shortens the Fallback TTL.
-            stub_const("LaunchDarkly::Impl::DataSystem::FDv2::FDV1_FALLBACK_TTL", 0.2)
             # Shortens the interval at which the end of the Fallback TTL is checked.
             stub_const("LaunchDarkly::Impl::DataSystem::FDv2::CONDITION_CHECK_INTERVAL", 0.05)
 
             requesting = double("requesting_synchronizer", name: "requesting", stop: nil)
-            # The synchronizer requests a fallback to FDv1.
+            # The synchronizer requests a fallback to FDv1 for 0.2 seconds.
             allow(requesting).to receive(:sync).and_yield(
-              LaunchDarkly::Interfaces::DataSystem::Update.new(state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED, fallback_to_fdv1: true)
+              LaunchDarkly::Interfaces::DataSystem::Update.new(state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED, fallback_to_fdv1: true, fallback_ttl: 0.2)
             )
 
             td = LaunchDarkly::Integrations::TestDataV2.data_source
