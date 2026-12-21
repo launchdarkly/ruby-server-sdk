@@ -43,10 +43,11 @@ module LaunchDarkly
       # @param selector [LaunchDarkly::Interfaces::DataSystem::Selector, nil]
       #   The selector describing what data to fetch. May be nil if no
       #   selector is available (e.g., on the first request).
-      # @return [LaunchDarkly::Result] A Result whose `value` is a
-      #   {LaunchDarkly::Interfaces::DataSystem::ChangeSet} on success and
-      #   whose `headers` carry response headers in either case (so callers
-      #   can inspect directives such as `X-LD-FD-Fallback`).
+      # @return [LaunchDarkly::Result] On success, a Result whose `value` is a
+      #   {LaunchDarkly::Interfaces::DataSystem::ChangeSet}. The built-in
+      #   requesters can instead return an internal Goodbye value. On success or
+      #   failure, the Result's `headers` carry the response headers, so that
+      #   callers can read directives such as `X-LD-FD-Fallback`.
       #
       def fetch(selector)
         raise NotImplementedError

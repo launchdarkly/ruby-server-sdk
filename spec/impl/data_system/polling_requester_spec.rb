@@ -103,6 +103,23 @@ module LaunchDarkly
             expect(sent_etags).to eq([nil, '"a"', '"a"'])
           end
 
+          if requester_class == HTTPPollingRequester
+            it "keeps the ETag of the last accepted payload after a goodbye" do
+              goodbye_body = { events: [{ event: "goodbye", data: { reason: "fdv1", protocolFallbackTTL: 60 } }] }.to_json
+              # An accepted payload with ETag "a", a goodbye with ETag "b", and then a 304.
+              responses = [ok_response(valid_body(false), '"a"'), ok_response(goodbye_body, '"b"'), not_modified_response]
+              stub_server { responses.shift }
+
+              # The second fetch returns the goodbye.
+              expect(requester.fetch(nil)).to be_success
+              expect(requester.fetch(nil).value).to be_a(ProtocolV2::Goodbye)
+              expect(requester.fetch(nil)).to be_success
+
+              # The goodbye's ETag was not stored, so the third request revalidates with "a".
+              expect(sent_etags).to eq([nil, '"a"', '"a"'])
+            end
+          end
+
           it "does not revalidate a rejected payload with its ETag" do
             http_config = HttpConfigOptions.new(base_uri: "http://sdk.example.com")
             client = instance_double(HTTP::Client)

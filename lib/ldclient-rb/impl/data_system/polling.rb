@@ -246,6 +246,23 @@ module LaunchDarkly
                 fallback_to_fdv1: fallback,
                 fallback_ttl: fallback_ttl
               )
+            elsif result.value.is_a?(LaunchDarkly::Impl::DataSystem::ProtocolV2::Goodbye)
+              goodbye = result.value
+              @logger.info { "[LDClient] Polling response sent goodbye: #{goodbye.reason}" }
+              # The goodbye's own directive takes precedence over the header's.
+              if goodbye.fallback_to_fdv1
+                fallback = true
+                fallback_ttl = goodbye.fallback_ttl
+              end
+              if fallback
+                yield LaunchDarkly::Interfaces::DataSystem::Update.new(
+                  state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
+                  environment_id: envid,
+                  fallback_to_fdv1: true,
+                  fallback_ttl: fallback_ttl
+                )
+                break
+              end
             else
               successes += 1
               yield LaunchDarkly::Interfaces::DataSystem::Update.new(
@@ -303,6 +320,20 @@ module LaunchDarkly
 
             return LaunchDarkly::Interfaces::DataSystem::FetchResult.new(
               result: LaunchDarkly::Result.fail(result.error || 'Failed to request payload', result.exception),
+              fallback_to_fdv1: fallback,
+              fallback_ttl: fallback_ttl
+            )
+          end
+
+          if result.value.is_a?(LaunchDarkly::Impl::DataSystem::ProtocolV2::Goodbye)
+            goodbye = result.value
+            # The goodbye's own directive takes precedence over the header's.
+            if goodbye.fallback_to_fdv1
+              fallback = true
+              fallback_ttl = goodbye.fallback_ttl
+            end
+            return LaunchDarkly::Interfaces::DataSystem::FetchResult.new(
+              result: LaunchDarkly::Result.fail("Polling response sent goodbye: #{goodbye.reason}"),
               fallback_to_fdv1: fallback,
               fallback_ttl: fallback_ttl
             )
@@ -412,7 +443,8 @@ module LaunchDarkly
 
             changeset_result = LaunchDarkly::Impl::DataSystem.polling_payload_to_changeset(data)
             if changeset_result.success?
-              @etag = etag
+              # A goodbye carries no data, so its ETag is not stored.
+              @etag = etag unless changeset_result.value.is_a?(LaunchDarkly::Impl::DataSystem::ProtocolV2::Goodbye)
               LaunchDarkly::Result.success(changeset_result.value, response_headers)
             else
               LaunchDarkly::Result.fail(changeset_result.error, changeset_result.exception, response_headers)
@@ -600,6 +632,19 @@ module LaunchDarkly
             end
 
             builder.add_delete(delete_object.kind, delete_object.key, delete_object.version)
+
+          when LaunchDarkly::Interfaces::DataSystem::EventName::GOODBYE
+            unless event[:data].is_a?(Hash)
+              return LaunchDarkly::Result.fail("Invalid payload: 'goodbye' data must be an object")
+            end
+
+            begin
+              goodbye = LaunchDarkly::Impl::DataSystem::ProtocolV2::Goodbye.from_h(event[:data])
+            rescue ArgumentError => e
+              return LaunchDarkly::Result.fail("Invalid JSON in goodbye", e)
+            end
+
+            return LaunchDarkly::Result.success(goodbye)
 
           when LaunchDarkly::Interfaces::DataSystem::EventName::PAYLOAD_TRANSFERRED
             begin

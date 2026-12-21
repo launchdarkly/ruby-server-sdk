@@ -280,6 +280,36 @@ module LaunchDarkly
             expect(fetch_result.fallback_ttl).to eq(120)
           end
 
+          it "fails with the directive and Fallback TTL of a goodbye" do
+            # A goodbye with a 60-second TTL, in a response whose headers carry a 120-second TTL.
+            goodbye = LaunchDarkly::Result.success(
+              ProtocolV2::Goodbye.new(reason: "fdv1", fallback_to_fdv1: true, fallback_ttl: 60),
+              { LD_FD_FALLBACK_HEADER => 'true', LD_FD_FALLBACK_TTL_HEADER => '120' }
+            )
+            ds = PollingDataSource.new(1.0, MockPollingRequester.new(goodbye), logger)
+
+            # Fetch once.
+            fetch_result = ds.fetch(MockSelectorStore.new(LaunchDarkly::Interfaces::DataSystem::Selector.no_selector))
+
+            # The failure carries the goodbye's directive and TTL instead of the header's.
+            expect(fetch_result.success?).to be false
+            expect(fetch_result.fallback_to_fdv1).to be true
+            expect(fetch_result.fallback_ttl).to eq(60)
+          end
+
+          it "fails with the reason of a goodbye without a directive" do
+            goodbye = LaunchDarkly::Result.success(ProtocolV2::Goodbye.new(reason: "maintenance"), {})
+            ds = PollingDataSource.new(1.0, MockPollingRequester.new(goodbye), logger)
+
+            # Fetch once.
+            fetch_result = ds.fetch(MockSelectorStore.new(LaunchDarkly::Interfaces::DataSystem::Selector.no_selector))
+
+            # The failure gives the goodbye's reason, and carries no directive.
+            expect(fetch_result.success?).to be false
+            expect(fetch_result.error).to include("maintenance")
+            expect(fetch_result.fallback_to_fdv1).to be false
+          end
+
           it "honors the fallback header regardless of case" do
             # The HTTPPollingRequester downcases response header keys before
             # handing them off, but other code paths (and other HTTP clients)
