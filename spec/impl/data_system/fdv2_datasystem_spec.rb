@@ -328,7 +328,9 @@ module LaunchDarkly
         end
 
         describe "secondary synchronizer fallback" do
-          it "falls back to secondary synchronizer when primary fails" do
+          it "starts the secondary synchronizer after parking a primary that ends on its own" do
+            # Shortens the wait between parking the primary and starting the secondary.
+            stub_const("LaunchDarkly::Impl::DataSystem::SynchronizerList::FAILOVER_DELAY", 0.01)
             mock_primary = double("primary_synchronizer")
             allow(mock_primary).to receive(:name).and_return("mock-primary")
             allow(mock_primary).to receive(:stop)
@@ -375,54 +377,417 @@ module LaunchDarkly
           end
         end
 
-        describe "shutdown when both synchronizers fail" do
-          it "shuts down data source when both primary and secondary fail" do
-            mock_primary = double("primary_synchronizer")
-            allow(mock_primary).to receive(:name).and_return("mock-primary")
-            allow(mock_primary).to receive(:stop)
-            # Return empty - sync yields nothing (synchronizer fails)
-            allow(mock_primary).to receive(:sync)
+        context "when a synchronizer is parked" do
+          it "restarts the synchronizer after its park ends" do
+            # Shortens the park and the wait after it.
+            stub_const("LaunchDarkly::Impl::RetryState::EXTENDED_INITIAL_DELAY", 0.2)
+            stub_const("LaunchDarkly::Impl::RetryState::EXTENDED_CEILING_DELAY", 0.2)
+            stub_const("LaunchDarkly::Impl::DataSystem::SynchronizerList::FAILOVER_DELAY", 0.01)
+            # Removes the jitter, so that the primary unparks before the secondary.
+            allow(Random).to receive(:rand).and_return(0.0)
 
-            mock_secondary = double("secondary_synchronizer")
-            allow(mock_secondary).to receive(:name).and_return("mock-secondary")
-            allow(mock_secondary).to receive(:stop)
-            # Return empty - sync yields nothing (synchronizer fails)
-            allow(mock_secondary).to receive(:sync)
+            # A synchronizer that reports an unexpected failure.
+            failing = double("failing_synchronizer", name: "failing", stop: nil)
+            allow(failing).to receive(:sync).and_yield(
+              LaunchDarkly::Interfaces::DataSystem::Update.new(
+                state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
+                unexpected_failure: true
+              )
+            )
+
+            # A synchronizer that delivers a flag that the initializer did not.
+            td_restarted = LaunchDarkly::Integrations::TestDataV2.data_source
+            td_restarted.update(td_restarted.flag("restarted-flag").on(true))
+
+            # The primary fails, and then delivers the flag after its park.
+            primary_builder = double("primary_builder")
+            allow(primary_builder).to receive(:build).and_return(failing, td_restarted.test_data_ds_builder.build(sdk_key, config))
+
+            # The secondary fails every time.
+            secondary_builder = double("secondary_builder", build: failing)
 
             td = LaunchDarkly::Integrations::TestDataV2.data_source
             td.update(td.flag("flagkey").on(true))
 
             data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
               .initializers([td.test_data_ds_builder])
-              .synchronizers(
-                [
-                  MockBuilder.new(mock_primary),
-                  MockBuilder.new(mock_secondary),
-                ])
+              .synchronizers([primary_builder, secondary_builder])
               .build
 
-            changed = Concurrent::Event.new
+            restarted = Concurrent::Event.new
+            flag_listener = Object.new
+            flag_listener.define_singleton_method(:update) do |flag_change|
+              restarted.set if flag_change.key == "restarted-flag"
+            end
 
-            listener = Object.new
-            listener.define_singleton_method(:update) do |status|
-              changed.set if status.state == LaunchDarkly::Interfaces::DataSource::Status::OFF
+            states = []
+            status_listener = Object.new
+            status_listener.define_singleton_method(:update) do |status|
+              states << status.state
             end
 
             fdv2 = FDv2.new(sdk_key, config, data_system_config)
-            fdv2.data_source_status_provider.add_listener(listener)
+            fdv2.flag_change_broadcaster.add_listener(flag_listener)
+            fdv2.data_source_status_provider.add_listener(status_listener)
 
-            ready_event = fdv2.start
-            expect(ready_event.wait(2)).to be true
+            fdv2.start
+            begin
+              # Wait for the primary to run again after both synchronizers are parked.
+              expect(restarted.wait(2)).to be true
 
-            expect(changed.wait(5)).to be true
-            expect(fdv2.data_source_status_provider.status.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::OFF)
+              # Each synchronizer failed once before the primary ran again.
+              expect(primary_builder).to have_received(:build).twice
+              expect(secondary_builder).to have_received(:build).once
 
-            fdv2.stop
+              # The data system never reported OFF.
+              expect(states).not_to include(LaunchDarkly::Interfaces::DataSource::Status::OFF)
+            ensure
+              fdv2.stop
+            end
+          end
+
+          it "resets the park delay when the synchronizer meets its reset threshold" do
+            # The park delay starts at 50 ms and doubles with each park, up to the default ceiling.
+            stub_const("LaunchDarkly::Impl::RetryState::EXTENDED_INITIAL_DELAY", 0.05)
+            stub_const("LaunchDarkly::Impl::DataSystem::SynchronizerList::FAILOVER_DELAY", 0.01)
+
+            # A synchronizer that meets its reset threshold, and then reports an unexpected failure.
+            failing = double("failing_synchronizer", name: "failing", stop: nil)
+            allow(failing).to receive(:sync)
+              .and_yield(LaunchDarkly::Interfaces::DataSystem::Update.new(state: LaunchDarkly::Interfaces::DataSource::Status::VALID, reset_threshold_met: true))
+              .and_yield(LaunchDarkly::Interfaces::DataSystem::Update.new(state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED, unexpected_failure: true))
+
+            # A synchronizer that delivers a flag.
+            td = LaunchDarkly::Integrations::TestDataV2.data_source
+            td.update(td.flag("restarted-flag").on(true))
+
+            # The first six runs fail, and the seventh delivers the flag.
+            builder = double("builder")
+            allow(builder).to receive(:build).and_return(*([failing] * 6), td.test_data_ds_builder.build(sdk_key, config))
+
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .initializers(nil)
+              .synchronizers([builder])
+              .build
+
+            flag_seen = Concurrent::Event.new
+            flag_listener = Object.new
+            flag_listener.define_singleton_method(:update) do |_flag_change|
+              flag_seen.set
+            end
+
+            fdv2 = FDv2.new(sdk_key, config, data_system_config)
+            fdv2.flag_change_broadcaster.add_listener(flag_listener)
+
+            fdv2.start
+            begin
+              # Wait for the seventh run. Without the resets, the six parks would take over 1.5 seconds.
+              expect(flag_seen.wait(1)).to be true
+
+              # The synchronizer ran seven times.
+              expect(builder).to have_received(:build).exactly(7).times
+            ensure
+              fdv2.stop
+            end
+          end
+        end
+
+        context "when a synchronizer fails to build" do
+          it "parks it and builds it again after its park ends" do
+            # Shortens the park.
+            stub_const("LaunchDarkly::Impl::RetryState::EXTENDED_INITIAL_DELAY", 0.2)
+            stub_const("LaunchDarkly::Impl::RetryState::EXTENDED_CEILING_DELAY", 0.2)
+
+            td = LaunchDarkly::Integrations::TestDataV2.data_source
+            td.update(td.flag("built-flag").on(true))
+
+            builds = 0
+            builder = double("builder")
+            allow(builder).to receive(:build) do
+              builds += 1
+              # The first build fails.
+              raise "build failed" if builds == 1
+
+              # The build after the park delivers the flag.
+              td.test_data_ds_builder.build(sdk_key, config)
+            end
+
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .initializers(nil)
+              .synchronizers([builder])
+              .build
+
+            flag_seen = Concurrent::Event.new
+            flag_listener = Object.new
+            flag_listener.define_singleton_method(:update) do |_flag_change|
+              flag_seen.set
+            end
+
+            errors = []
+            status_listener = Object.new
+            status_listener.define_singleton_method(:update) do |status|
+              errors << status.last_error&.message
+            end
+
+            fdv2 = FDv2.new(sdk_key, config, data_system_config)
+            fdv2.flag_change_broadcaster.add_listener(flag_listener)
+            fdv2.data_source_status_provider.add_listener(status_listener)
+
+            fdv2.start
+            begin
+              # Wait for the flag from the second build.
+              expect(flag_seen.wait(2)).to be true
+
+              # The synchronizer was built twice.
+              expect(builds).to eq(2)
+
+              # The status reported the build error.
+              expect(errors.compact).to include(a_string_including("build failed"))
+            ensure
+              fdv2.stop
+            end
+          end
+        end
+
+        context "when an unexpected failure also reports a retry reset" do
+          it "parks the synchronizer and restarts it after its park ends" do
+            # Shortens the park.
+            stub_const("LaunchDarkly::Impl::RetryState::EXTENDED_INITIAL_DELAY", 0.2)
+            stub_const("LaunchDarkly::Impl::RetryState::EXTENDED_CEILING_DELAY", 0.2)
+            # Shortens the wait after a park.
+            stub_const("LaunchDarkly::Impl::DataSystem::SynchronizerList::FAILOVER_DELAY", 0.01)
+
+            stopped = Concurrent::Event.new
+            failing = double("failing_synchronizer", name: "failing")
+            allow(failing).to receive(:stop) { stopped.set }
+            allow(failing).to receive(:sync) do |_store, &block|
+              # One update reports both an unexpected failure and the retry reset.
+              block.call(LaunchDarkly::Interfaces::DataSystem::Update.new(
+                state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
+                unexpected_failure: true,
+                reset_threshold_met: true
+              ))
+              # The synchronizer keeps running until it is stopped.
+              stopped.wait
+            end
+
+            td = LaunchDarkly::Integrations::TestDataV2.data_source
+            td.update(td.flag("restarted-flag").on(true))
+
+            builder = double("builder")
+            # The first run fails, and the run after the park delivers the flag.
+            allow(builder).to receive(:build).and_return(failing, td.test_data_ds_builder.build(sdk_key, config))
+
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .initializers(nil)
+              .synchronizers([builder])
+              .build
+
+            flag_seen = Concurrent::Event.new
+            flag_listener = Object.new
+            flag_listener.define_singleton_method(:update) do |_flag_change|
+              flag_seen.set
+            end
+
+            fdv2 = FDv2.new(sdk_key, config, data_system_config)
+            fdv2.flag_change_broadcaster.add_listener(flag_listener)
+
+            fdv2.start
+            begin
+              # Wait for the flag from the run after the park.
+              expect(flag_seen.wait(2)).to be true
+            ensure
+              fdv2.stop
+            end
+          end
+        end
+
+        context "when a synchronizer raises from sync after being stopped" do
+          it "still restarts the synchronizer after its park ends" do
+            # Shortens the park.
+            stub_const("LaunchDarkly::Impl::RetryState::EXTENDED_INITIAL_DELAY", 0.2)
+            stub_const("LaunchDarkly::Impl::RetryState::EXTENDED_CEILING_DELAY", 0.2)
+
+            stopped = Concurrent::Event.new
+            raising = double("raising_synchronizer", name: "raising")
+            allow(raising).to receive(:stop) { stopped.set }
+            allow(raising).to receive(:sync) do |_store, &block|
+              block.call(LaunchDarkly::Interfaces::DataSystem::Update.new(state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED, unexpected_failure: true))
+              # The synchronizer raises a moment after it is stopped, while the data system waits for its thread.
+              stopped.wait
+              # Shorter than the data system's 0.5s join timeout.
+              sleep 0.05
+              raise IOError, "closed stream"
+            end
+
+            td = LaunchDarkly::Integrations::TestDataV2.data_source
+            td.update(td.flag("restarted-flag").on(true))
+
+            builder = double("builder")
+            # The first run raises after its unexpected failure, and the run after the park delivers the flag.
+            allow(builder).to receive(:build).and_return(raising, td.test_data_ds_builder.build(sdk_key, config))
+
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .initializers(nil)
+              .synchronizers([builder])
+              .build
+
+            flag_seen = Concurrent::Event.new
+            flag_listener = Object.new
+            flag_listener.define_singleton_method(:update) do |_flag_change|
+              flag_seen.set
+            end
+
+            fdv2 = FDv2.new(sdk_key, config, data_system_config)
+            fdv2.flag_change_broadcaster.add_listener(flag_listener)
+
+            fdv2.start
+            begin
+              # Wait for the flag from the run after the park.
+              expect(flag_seen.wait(2)).to be true
+            ensure
+              fdv2.stop
+            end
+          end
+        end
+
+        context "when a condition is met" do
+          it "falls back to the next synchronizer" do
+            # Shortens the interval at which the conditions are checked.
+            stub_const("LaunchDarkly::Impl::DataSystem::FDv2::CONDITION_CHECK_INTERVAL", 0.05)
+            now = 1_000.0
+
+            primary_started = Concurrent::Event.new
+            primary_stopped = Concurrent::Event.new
+            primary = double("primary_synchronizer", name: "primary")
+            # The primary reports a normal failure, and keeps running until it is stopped.
+            allow(primary).to receive(:sync) do |_store, &block|
+              primary_started.set
+              block.call(LaunchDarkly::Interfaces::DataSystem::Update.new(state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED))
+              primary_stopped.wait
+            end
+            allow(primary).to receive(:stop) { primary_stopped.set }
+            primary_builder = double("primary_builder", build: primary)
+
+            td = LaunchDarkly::Integrations::TestDataV2.data_source
+            td.update(td.flag("fallback-flag").on(true))
+            # The secondary delivers the flag.
+            secondary_builder = double("secondary_builder", build: td.test_data_ds_builder.build(sdk_key, config))
+
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .initializers(nil)
+              .synchronizers([primary_builder, secondary_builder])
+              .build
+
+            flag_seen = Concurrent::Event.new
+            flag_listener = Object.new
+            flag_listener.define_singleton_method(:update) do |_flag_change|
+              flag_seen.set
+            end
+
+            fdv2 = FDv2.new(sdk_key, config, data_system_config, clock: -> { now })
+            fdv2.flag_change_broadcaster.add_listener(flag_listener)
+
+            fdv2.start
+            begin
+              # Wait for the primary to start.
+              expect(primary_started.wait(1)).to be true
+              # Move past the 10 seconds that the primary has to initialize.
+              now += 11
+
+              # Wait for the flag from the secondary.
+              expect(flag_seen.wait(2)).to be true
+
+              # Each synchronizer ran once.
+              expect(primary_builder).to have_received(:build).once
+              expect(secondary_builder).to have_received(:build).once
+            ensure
+              fdv2.stop
+            end
+          end
+
+          it "recovers to the primary" do
+            # Shortens the interval at which the conditions are checked.
+            stub_const("LaunchDarkly::Impl::DataSystem::FDv2::CONDITION_CHECK_INTERVAL", 0.05)
+            now = 1_000.0
+
+            primary_started = Concurrent::Event.new
+            primary_stopped = Concurrent::Event.new
+            interrupted = double("interrupted_synchronizer", name: "interrupted")
+            # The synchronizer reports a normal failure, and keeps running until it is stopped.
+            allow(interrupted).to receive(:sync) do |_store, &block|
+              primary_started.set
+              block.call(LaunchDarkly::Interfaces::DataSystem::Update.new(state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED))
+              primary_stopped.wait
+            end
+            allow(interrupted).to receive(:stop) { primary_stopped.set }
+
+            td = LaunchDarkly::Integrations::TestDataV2.data_source
+            td.update(td.flag("primary-flag").on(true))
+
+            primary_builder = double("primary_builder")
+            # The primary reports a normal failure, and then delivers the flag after recovery.
+            allow(primary_builder).to receive(:build).and_return(interrupted, td.test_data_ds_builder.build(sdk_key, config))
+
+            secondary_stopped = Concurrent::Event.new
+            secondary = double("secondary_synchronizer", name: "secondary")
+            # The secondary is healthy, and keeps running until it is stopped.
+            allow(secondary).to receive(:sync) do |_store, &block|
+              block.call(LaunchDarkly::Interfaces::DataSystem::Update.new(state: LaunchDarkly::Interfaces::DataSource::Status::VALID))
+              secondary_stopped.wait
+            end
+            allow(secondary).to receive(:stop) { secondary_stopped.set }
+            secondary_builder = double("secondary_builder", build: secondary)
+
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .initializers(nil)
+              .synchronizers([primary_builder, secondary_builder])
+              .build
+
+            flag_seen = Concurrent::Event.new
+            flag_listener = Object.new
+            flag_listener.define_singleton_method(:update) do |_flag_change|
+              flag_seen.set
+            end
+
+            valid_seen = Concurrent::Event.new
+            status_listener = Object.new
+            status_listener.define_singleton_method(:update) do |status|
+              valid_seen.set if status.state == LaunchDarkly::Interfaces::DataSource::Status::VALID
+            end
+
+            fdv2 = FDv2.new(sdk_key, config, data_system_config, clock: -> { now })
+            fdv2.flag_change_broadcaster.add_listener(flag_listener)
+            fdv2.data_source_status_provider.add_listener(status_listener)
+
+            fdv2.start
+            begin
+              # Wait for the primary to start.
+              expect(primary_started.wait(1)).to be true
+              # Move past the 10 seconds that the primary has to initialize.
+              now += 11
+
+              # Wait for the VALID status from the secondary.
+              expect(valid_seen.wait(2)).to be true
+              # Move past the 5 minutes of health that recovery needs.
+              now += 301
+
+              # Wait for the flag from the primary.
+              expect(flag_seen.wait(2)).to be true
+
+              # The primary ran before the secondary and after it.
+              expect(primary_builder).to have_received(:build).twice
+
+              # The secondary ran once.
+              expect(secondary_builder).to have_received(:build).once
+            ensure
+              fdv2.stop
+            end
           end
         end
 
         describe "synchronizer that cannot be built" do
-          it "reports OFF after an initializer reported VALID" do
+          it "reports INTERRUPTED after an initializer reported VALID" do
             failing_builder = Object.new
             failing_builder.define_singleton_method(:build) { |_sdk_key, _config| raise "cannot build" }
 
@@ -434,20 +799,20 @@ module LaunchDarkly
               .synchronizers([failing_builder])
               .build
 
-            off = Concurrent::Event.new
+            interrupted = Concurrent::Event.new
             listener = Object.new
             listener.define_singleton_method(:update) do |status|
-              off.set if status.state == LaunchDarkly::Interfaces::DataSource::Status::OFF
+              interrupted.set if status.state == LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED
             end
 
             fdv2 = FDv2.new(sdk_key, config, data_system_config)
             fdv2.data_source_status_provider.add_listener(listener)
 
             expect(fdv2.start.wait(2)).to be true
-            expect(off.wait(5)).to be true
+            expect(interrupted.wait(5)).to be true
 
             status = fdv2.data_source_status_provider.status
-            expect(status.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::OFF)
+            expect(status.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED)
             expect(status.last_error.kind).to eq(LaunchDarkly::Interfaces::DataSource::ErrorInfo::UNKNOWN)
             expect(status.last_error.message).to include("cannot build")
 
@@ -787,10 +1152,65 @@ module LaunchDarkly
             fdv2.stop
           end
 
-          it "transitions the data source status to OFF when fallback is requested but no FDv1 fallback configured" do
-            # An initializer error accompanied by fallback_to_fdv1 with no FDv1 fallback configured
-            # must produce an OFF status -- the directive takes precedence over the regular failover
-            # algorithm, which would otherwise leave the system stuck in INITIALIZING.
+          it "waits out the Fallback TTL when no FDv1 fallback is configured" do
+            # Shortens the Fallback TTL.
+            stub_const("LaunchDarkly::Impl::DataSystem::FDv2::FDV1_FALLBACK_TTL", 0.2)
+
+            # An initializer error accompanied by fallback_to_fdv1.
+            error_fetch = LaunchDarkly::Interfaces::DataSystem::FetchResult.new(
+              result: LaunchDarkly::Result.fail(
+                "boom",
+                LaunchDarkly::Impl::DataSource::UnexpectedResponseError.new(500)
+              ),
+              fallback_to_fdv1: true
+            )
+
+            # An FDv2 synchronizer that delivers a flag.
+            td = LaunchDarkly::Integrations::TestDataV2.data_source
+            td.update(td.flag("fdv2flag").on(true))
+
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .initializers([StubInitializerBuilder.new(error_fetch)])
+              .synchronizers([td.test_data_ds_builder])
+              .build
+
+            flag_seen = Concurrent::Event.new
+            flag_listener = Object.new
+            flag_listener.define_singleton_method(:update) do |_flag_change|
+              flag_seen.set
+            end
+
+            states = []
+            status_listener = Object.new
+            status_listener.define_singleton_method(:update) do |status|
+              states << status.state
+            end
+
+            fdv2 = FDv2.new(sdk_key, config, data_system_config)
+            fdv2.flag_change_broadcaster.add_listener(flag_listener)
+            fdv2.data_source_status_provider.add_listener(status_listener)
+
+            started = Impl::Util.monotonic_seconds
+            fdv2.start
+            begin
+              # Wait for the flag from the FDv2 synchronizer.
+              expect(flag_seen.wait(2)).to be true
+
+              # The flag arrived after the jittered Fallback TTL, which is at least half of the TTL.
+              expect(Impl::Util.monotonic_seconds - started).to be >= 0.1
+
+              # The data system never reported OFF.
+              expect(states).not_to include(LaunchDarkly::Interfaces::DataSource::Status::OFF)
+            ensure
+              fdv2.stop
+            end
+          end
+
+          it "signals readiness after the Fallback TTL when no synchronizers are configured" do
+            # Shortens the Fallback TTL.
+            stub_const("LaunchDarkly::Impl::DataSystem::FDv2::FDV1_FALLBACK_TTL", 0.2)
+
+            # An initializer error accompanied by fallback_to_fdv1.
             error_fetch = LaunchDarkly::Interfaces::DataSystem::FetchResult.new(
               result: LaunchDarkly::Result.fail(
                 "boom",
@@ -804,21 +1224,173 @@ module LaunchDarkly
               .synchronizers(nil)
               .build
 
-            off_status = Concurrent::Event.new
-            listener = Object.new
-            listener.define_singleton_method(:update) do |status|
-              off_status.set if status.state == LaunchDarkly::Interfaces::DataSource::Status::OFF
+            fdv2 = FDv2.new(sdk_key, config, data_system_config)
+
+            started = Impl::Util.monotonic_seconds
+            ready_event = fdv2.start
+            begin
+              # Wait for the data system to signal readiness.
+              expect(ready_event.wait(2)).to be true
+
+              # Readiness came after the jittered Fallback TTL, which is at least half of the TTL.
+              expect(Impl::Util.monotonic_seconds - started).to be >= 0.1
+            ensure
+              fdv2.stop
+            end
+          end
+        end
+
+        context "during a fallback to FDv1" do
+          it "keeps the FDv1 synchronizer running when another directive arrives" do
+            # A primary that requests a fallback to FDv1.
+            primary = double("primary_synchronizer", name: "primary", stop: nil)
+            allow(primary).to receive(:sync).and_yield(
+              LaunchDarkly::Interfaces::DataSystem::Update.new(state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED, fallback_to_fdv1: true)
+            )
+
+            td = LaunchDarkly::Integrations::TestDataV2.data_source
+            td.update(td.flag("fdv1flag").on(true))
+            change_set = td.test_data_ds_builder.build(sdk_key, config).fetch(nil).result.value.change_set
+
+            fdv1_stopped = Concurrent::Event.new
+            fdv1 = double("fdv1_synchronizer", name: "fdv1")
+            allow(fdv1).to receive(:sync) do |_store, &block|
+              # The FDv1 synchronizer reports another directive, then delivers a flag.
+              block.call(LaunchDarkly::Interfaces::DataSystem::Update.new(state: LaunchDarkly::Interfaces::DataSource::Status::VALID, fallback_to_fdv1: true))
+              block.call(LaunchDarkly::Interfaces::DataSystem::Update.new(state: LaunchDarkly::Interfaces::DataSource::Status::VALID, change_set: change_set))
+              fdv1_stopped.wait
+            end
+            allow(fdv1).to receive(:stop) { fdv1_stopped.set }
+            fdv1_builder = double("fdv1_builder", build: fdv1)
+
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .initializers(nil)
+              .synchronizers([MockBuilder.new(primary)])
+              .fdv1_compatible_synchronizer(fdv1_builder)
+              .build
+
+            flag_seen = Concurrent::Event.new
+            flag_listener = Object.new
+            flag_listener.define_singleton_method(:update) do |_flag_change|
+              flag_seen.set
             end
 
             fdv2 = FDv2.new(sdk_key, config, data_system_config)
-            fdv2.data_source_status_provider.add_listener(listener)
+            fdv2.flag_change_broadcaster.add_listener(flag_listener)
 
-            ready_event = fdv2.start
-            expect(ready_event.wait(2)).to be true
-            expect(off_status.wait(2)).to be true
-            expect(fdv2.data_source_status_provider.status.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::OFF)
+            fdv2.start
+            begin
+              # Wait for the flag that the FDv1 synchronizer delivers after the second directive.
+              expect(flag_seen.wait(2)).to be true
 
-            fdv2.stop
+              # The FDv1 synchronizer kept running instead of being built again.
+              expect(fdv1_builder).to have_received(:build).once
+            ensure
+              fdv2.stop
+            end
+          end
+
+          it "keeps polling after a directive on an error" do
+            # A primary that requests a fallback to FDv1.
+            primary = double("primary_synchronizer", name: "primary", stop: nil)
+            allow(primary).to receive(:sync).and_yield(
+              LaunchDarkly::Interfaces::DataSystem::Update.new(state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED, fallback_to_fdv1: true)
+            )
+
+            # A 503 that carries another directive.
+            failure = LaunchDarkly::Result.fail(
+              "error",
+              LaunchDarkly::Impl::DataSource::UnexpectedResponseError.new(503),
+              { LD_FD_FALLBACK_HEADER => "true" }
+            )
+
+            # A successful response that delivers a flag.
+            td = LaunchDarkly::Integrations::TestDataV2.data_source
+            td.update(td.flag("fdv1flag").on(true))
+            success = LaunchDarkly::Result.success(td.test_data_ds_builder.build(sdk_key, config).fetch(nil).result.value.change_set, {})
+
+            # The first FDv1 poll gets the 503, and every later poll succeeds.
+            requester = double("requester", stop: nil)
+            allow(requester).to receive(:fetch).and_return(failure, success)
+
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .initializers(nil)
+              .synchronizers([MockBuilder.new(primary)])
+              .fdv1_compatible_synchronizer(MockBuilder.new(PollingDataSource.new(0.01, requester, $null_log)))
+              .build
+
+            flag_seen = Concurrent::Event.new
+            flag_listener = Object.new
+            flag_listener.define_singleton_method(:update) do |_flag_change|
+              flag_seen.set
+            end
+
+            fdv2 = FDv2.new(sdk_key, config, data_system_config)
+            fdv2.flag_change_broadcaster.add_listener(flag_listener)
+
+            fdv2.start
+            begin
+              # Wait for the flag from the poll after the 503. A parked synchronizer would not poll again in time.
+              expect(flag_seen.wait(2)).to be true
+            ensure
+              fdv2.stop
+            end
+          end
+
+          it "returns to the FDv2 synchronizers when the Fallback TTL ends" do
+            # Shortens the Fallback TTL.
+            stub_const("LaunchDarkly::Impl::DataSystem::FDv2::FDV1_FALLBACK_TTL", 0.2)
+            # Shortens the interval at which the end of the Fallback TTL is checked.
+            stub_const("LaunchDarkly::Impl::DataSystem::FDv2::CONDITION_CHECK_INTERVAL", 0.05)
+
+            requesting = double("requesting_synchronizer", name: "requesting", stop: nil)
+            # The synchronizer requests a fallback to FDv1.
+            allow(requesting).to receive(:sync).and_yield(
+              LaunchDarkly::Interfaces::DataSystem::Update.new(state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED, fallback_to_fdv1: true)
+            )
+
+            td = LaunchDarkly::Integrations::TestDataV2.data_source
+            td.update(td.flag("fdv2flag").on(true))
+
+            primary_builder = double("primary_builder")
+            # The primary requests the fallback, and then delivers the flag after the fallback ends.
+            allow(primary_builder).to receive(:build).and_return(requesting, td.test_data_ds_builder.build(sdk_key, config))
+
+            fdv1_stopped = Concurrent::Event.new
+            fdv1 = double("fdv1_synchronizer", name: "fdv1")
+            # The FDv1 synchronizer keeps running until it is stopped.
+            allow(fdv1).to receive(:sync) { fdv1_stopped.wait }
+            allow(fdv1).to receive(:stop) { fdv1_stopped.set }
+            fdv1_builder = double("fdv1_builder", build: fdv1)
+
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .initializers(nil)
+              .synchronizers([primary_builder])
+              .fdv1_compatible_synchronizer(fdv1_builder)
+              .build
+
+            flag_seen = Concurrent::Event.new
+            flag_listener = Object.new
+            flag_listener.define_singleton_method(:update) do |_flag_change|
+              flag_seen.set
+            end
+
+            fdv2 = FDv2.new(sdk_key, config, data_system_config)
+            fdv2.flag_change_broadcaster.add_listener(flag_listener)
+
+            fdv2.start
+            begin
+              # Wait for the flag from the primary after the Fallback TTL ends.
+              expect(flag_seen.wait(2)).to be true
+
+              # The FDv1 synchronizer ran once.
+              expect(fdv1_builder).to have_received(:build).once
+
+              # The primary ran before the fallback and after it.
+              expect(primary_builder).to have_received(:build).twice
+            ensure
+              fdv2.stop
+            end
           end
         end
 
@@ -945,6 +1517,52 @@ module LaunchDarkly
               # An interruption before the first valid update keeps the state at INITIALIZING.
               expect(status.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INITIALIZING)
               expect(status.last_error.kind).to eq(LaunchDarkly::Interfaces::DataSource::ErrorInfo::STORE_ERROR)
+              expect(ready_event.set?).to be false
+            ensure
+              fdv2.stop
+            end
+          end
+
+          it "does not report valid or signal readiness from a later retry reset" do
+            stopped = Concurrent::Event.new
+            synchronizer = double("bad-synchronizer", name: "bad-synchronizer")
+            allow(synchronizer).to receive(:stop) { stopped.set }
+            allow(synchronizer).to receive(:sync) do |_store, &block|
+              # The store rejects this update.
+              block.call(types::Update.new(state: LaunchDarkly::Interfaces::DataSource::Status::VALID, change_set: undecodable_change_set))
+              # The synchronizer then reports its retry reset with no change set.
+              block.call(types::Update.new(state: LaunchDarkly::Interfaces::DataSource::Status::VALID, reset_threshold_met: true))
+              # This failure marks the point at which the data system has handled the reset.
+              block.call(types::Update.new(
+                state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
+                error: LaunchDarkly::Interfaces::DataSource::ErrorInfo.new(LaunchDarkly::Interfaces::DataSource::ErrorInfo::UNKNOWN, 0, "marker", Time.now)
+              ))
+              stopped.wait
+            end
+
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .initializers(nil)
+              .synchronizers([MockBuilder.new(synchronizer)])
+              .build
+
+            marker_seen = Concurrent::Event.new
+            status_listener = Object.new
+            status_listener.define_singleton_method(:update) do |status|
+              marker_seen.set if status.last_error&.message == "marker"
+            end
+
+            fdv2 = FDv2.new(sdk_key, config, data_system_config)
+            fdv2.data_source_status_provider.add_listener(status_listener)
+
+            begin
+              ready_event = fdv2.start
+              # Wait for the data system to handle the marker failure.
+              expect(marker_seen.wait(2)).to be true
+
+              # The reset did not report VALID, so the state is still INITIALIZING.
+              expect(fdv2.data_source_status_provider.status.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INITIALIZING)
+
+              # The reset did not signal readiness.
               expect(ready_event.set?).to be false
             ensure
               fdv2.stop

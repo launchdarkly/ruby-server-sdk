@@ -3,6 +3,7 @@
 require "concurrent"
 require "ldclient-rb/config"
 require "ldclient-rb/impl/data_system"
+require "ldclient-rb/impl/data_system/synchronizer_list"
 require "ldclient-rb/impl/data_store/store"
 require "ldclient-rb/impl/data_store/feature_store_client_wrapper"
 require "ldclient-rb/impl/data_source/status_provider"
@@ -10,6 +11,7 @@ require "ldclient-rb/impl/data_store/status_provider"
 require "ldclient-rb/impl/broadcaster"
 require "ldclient-rb/impl/overrides"
 require "ldclient-rb/impl/repeating_task"
+require "ldclient-rb/impl/retry_state"
 require "ldclient-rb/impl/util"
 require "ldclient-rb/interfaces/data_system"
 
@@ -31,13 +33,14 @@ module LaunchDarkly
         # Used when recovery conditions are met on a fallback synchronizer.
         RECOVER = :recover
 
-        # Permanently remove the current synchronizer from the list.
-        # Used for unrecoverable failures (OFF state, exceptions).
-        REMOVE = :remove
+        # Park the current synchronizer after an unexpected failure.
+        PARK = :park
 
-        # Switch to the FDv1 protocol fallback.
-        # Replaces the synchronizer list with the FDv1 fallback synchronizer.
+        # Switch to the FDv1 fallback synchronizer, if there is one, until the Fallback TTL ends.
         FDV1 = :fdv1
+
+        # The Fallback TTL has ended, so the other synchronizers may run again.
+        FDV1_FALLBACK_ENDED = :fdv1_fallback_ended
       end
 
       # FDv2 is an implementation of the DataSystem interface that uses the Flag Delivery V2 protocol
@@ -46,16 +49,27 @@ module LaunchDarkly
       class FDv2
         include LaunchDarkly::Impl::DataSystem
 
+        # How often the fallback, recovery, and Fallback TTL deadlines are checked, in seconds.
+        CONDITION_CHECK_INTERVAL = 10
+
+        # The Fallback TTL of an FDv1 fallback directive, in seconds, before jitter.
+        FDV1_FALLBACK_TTL = 60 * 60
+
+        MONOTONIC_CLOCK = -> { Impl::Util.monotonic_seconds }
+        private_constant :MONOTONIC_CLOCK
+
         # Initialize a new FDv2 data system.
         #
         # @param sdk_key [String] The SDK key
         # @param config [LaunchDarkly::Config] Configuration for initializers and synchronizers
         # @param data_system_config [LaunchDarkly::DataSystemConfig] FDv2 data system configuration
-        def initialize(sdk_key, config, data_system_config)
+        # @param clock [#call] returns seconds on a monotonic clock; injectable for tests
+        def initialize(sdk_key, config, data_system_config, clock: MONOTONIC_CLOCK)
           @sdk_key = sdk_key
           @config = config
           @data_system_config = data_system_config
           @logger = config.logger
+          @clock = clock
 
           unless config.payload_filter_key.nil?
             @logger.warn { "[LDClient] Payload filtering is not supported with the FDv2 data system; the configured payload filter has no effect on FDv2 requests" }
@@ -91,7 +105,8 @@ module LaunchDarkly
 
           # Status providers
           @data_source_status_provider = LaunchDarkly::Impl::DataSource::StatusProviderV2.new(
-            @data_source_broadcaster
+            @data_source_broadcaster,
+            clock: clock
           )
           @data_store_status_provider = LaunchDarkly::Impl::DataStore::StatusProviderV2.new(nil, @data_store_broadcaster)
 
@@ -314,26 +329,8 @@ module LaunchDarkly
               nil
             )
 
-            # Run initializers first. If an initializer signals the
-            # server-directed FDv1 Fallback Directive, switch terminally to
-            # the FDv1 Fallback Synchronizer (or transition to OFF if none
-            # is configured) before entering the synchronizer phase.
-            if run_initializers
-              if @fdv1_fallback_synchronizer_builder
-                @logger.warn { "[LDClient] Falling back to FDv1 protocol" }
-                @synchronizer_builders = [@fdv1_fallback_synchronizer_builder]
-              else
-                @logger.warn { "[LDClient] Initializer requested FDv1 fallback but none configured" }
-                @synchronizer_builders = []
-                @data_source_status_provider.update_status(
-                  LaunchDarkly::Interfaces::DataSource::Status::OFF,
-                  @data_source_status_provider.status.last_error
-                )
-              end
-            end
-
-            # Run synchronizers
-            run_synchronizers
+            fallback_ttl = run_initializers
+            run_synchronizers(fallback_ttl)
           rescue => e
             @logger.error { "[LDClient] Error in FDv2 main loop: #{e.message}" }
             @ready_event.set
@@ -348,16 +345,15 @@ module LaunchDarkly
         # Fallback Directive. When fallback is signalled alongside a valid
         # payload, that payload is applied before returning so evaluations
         # can serve the server-provided data while the FDv1 synchronizer
-        # spins up. The method returns true when fallback was requested so
-        # that the caller can switch the synchronizer list.
+        # spins up.
         #
-        # @return [Boolean] true when an initializer requested FDv1 fallback.
+        # @return [Float, nil] the Fallback TTL, in seconds, when an initializer requested FDv1 fallback, or else nil
         #
         def run_initializers
-          return false unless @data_system_config.initializers
+          return nil unless @data_system_config.initializers
 
           @data_system_config.initializers.each do |initializer_builder|
-            return false if @stop_event.set?
+            return nil if @stop_event.set?
 
             begin
               initializer = initializer_builder.build(@sdk_key, @config)
@@ -389,13 +385,13 @@ module LaunchDarkly
                     nil
                   )
                   @ready_event.set
-                  return fallback
+                  return fallback ? fdv1_fallback_ttl : nil
                 end
               else
                 @logger.warn { "[LDClient] Initializer #{initializer.name} failed: #{basis_result.error}" }
                 if fallback
                   # Record the underlying initializer error so that, if no FDv1 fallback is
-                  # configured, the subsequent transition to OFF carries it as last_error.
+                  # configured, the subsequent INTERRUPTED status carries it as last_error.
                   @data_source_status_provider.update_status(
                     LaunchDarkly::Interfaces::DataSource::Status::INITIALIZING,
                     LaunchDarkly::Interfaces::DataSource::ErrorInfo.new(
@@ -410,30 +406,31 @@ module LaunchDarkly
 
               # The fallback directive takes precedence over the regular failover algorithm,
               # so do not fall through to the next initializer when it is set.
-              return true if fallback
+              return fdv1_fallback_ttl if fallback
             rescue => e
               @logger.error { "[LDClient] Initializer failed with exception: #{e.message}" }
             end
           end
 
           @ready_event.set if @store.memory_initialized?
-          false
+          nil
         end
 
         #
         # Run synchronizers to keep data up-to-date.
         #
+        # @param fallback_ttl [Float, nil] the Fallback TTL, in seconds, if an initializer requested FDv1 fallback
         # @return [void]
         #
-        def run_synchronizers
-          # If no synchronizers configured, just set ready and return
-          if @synchronizer_builders.empty?
+        def run_synchronizers(fallback_ttl)
+          # If no synchronizers configured and no fallback in effect, just set ready and return
+          if @synchronizer_builders.empty? && fallback_ttl.nil?
             @ready_event.set
             return
           end
 
           # Start synchronizer loop in a separate thread
-          sync_thread = Thread.new { synchronizer_loop }
+          sync_thread = Thread.new { synchronizer_loop(fallback_ttl) }
           sync_thread.name = "FDv2-synchronizers"
           @threads << sync_thread
         end
@@ -441,77 +438,62 @@ module LaunchDarkly
         #
         # Synchronizer loop that manages synchronizers and fallbacks.
         #
+        # @param fallback_ttl [Float, nil] the Fallback TTL, in seconds, if an initializer requested FDv1 fallback
         # @return [void]
         #
-        def synchronizer_loop
-          # Track the current index in the synchronizer array
-          current_index = 0
-
+        def synchronizer_loop(fallback_ttl)
           begin
-            while !@stop_event.set? && current_index < @synchronizer_builders.length
-              synchronizer_builder = @synchronizer_builders[current_index]
-              is_primary = current_index == 0
+            synchronizers = SynchronizerList.new(@synchronizer_builders, @fdv1_fallback_synchronizer_builder)
+            unless fallback_ttl.nil?
+              if synchronizers.has_fdv1_fallback?
+                @logger.warn { "[LDClient] Falling back to FDv1 protocol, retrying the configured synchronizers in #{fallback_ttl.round}s" }
+              else
+                @logger.warn { "[LDClient] Initializer requested FDv1 fallback but none configured, retrying the configured synchronizers in #{fallback_ttl.round}s" }
+                @data_source_status_provider.update_status(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED, nil)
+              end
+              synchronizers.fall_back_to_fdv1(fallback_ttl)
+            end
+            synchronizers.next
 
+            until @stop_event.set?
+              if synchronizers.current_index < 0
+                # Nothing is eligible, so wait for an unpark or the end of the FDv1 fallback.
+                unpark_time = synchronizers.earliest_unpark_time
+                fallback_end_time = synchronizers.fdv1_fallback_end_time
+                if unpark_time
+                  wake_time = fallback_end_time ? [unpark_time, fallback_end_time].min : unpark_time
+                  delay = wake_time - Impl::Util.monotonic_seconds
+                  @logger.warn { "[LDClient] All synchronizers are backing off; the next attempt is in #{delay.round}s" }
+                elsif fallback_end_time
+                  delay = fallback_end_time - Impl::Util.monotonic_seconds
+                  @logger.warn { "[LDClient] No synchronizer is available until the FDv1 fallback ends in #{delay.round}s" }
+                else
+                  @logger.warn { "[LDClient] No synchronizers are eligible" }
+                  break
+                end
+                @data_source_status_provider.update_status(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED, nil)
+                break if @stop_event.wait([delay, 0].max)
+
+                @logger.info { "[LDClient] Fallback TTL elapsed, restarting FDv2 data sources" } if synchronizers.maybe_end_fdv1_fallback
+                # Select the most-preferred eligible synchronizer.
+                synchronizers.reset
+                synchronizers.next
+                next
+              end
+
+              index = synchronizers.current_index
+              sync = nil
               begin
                 @lock.synchronize do
-                  sync = synchronizer_builder.build(@sdk_key, @config)
+                  sync = synchronizers.current_builder.build(@sdk_key, @config)
                   if sync.respond_to?(:set_diagnostic_accumulator) && @diagnostic_accumulator
                     sync.set_diagnostic_accumulator(@diagnostic_accumulator)
                   end
                   @active_synchronizer = sync
                 end
-
-                @logger.info { "[LDClient] Synchronizer[#{current_index}] #{@active_synchronizer.name} is starting" }
-
-                sync_result = consume_synchronizer_results(@active_synchronizer, check_recovery: !is_primary)
-
-                break if @stop_event.set?
-
-                case sync_result
-                when SyncResult::FDV1
-                  if @fdv1_fallback_synchronizer_builder
-                    @logger.warn { "[LDClient] Falling back to FDv1 protocol" }
-                    @synchronizer_builders = [@fdv1_fallback_synchronizer_builder]
-                    current_index = 0
-                    next
-                  end
-                  # No FDv1 fallback configured: the data system must HALT
-                  # rather than fall through to the next FDv2 synchronizer.
-                  # Continuing to retry would reopen the connection that just
-                  # delivered the directive.
-                  @logger.warn { "[LDClient] Synchronizer requested FDv1 fallback but none configured; halting data system" }
-                  @data_source_status_provider.update_status(
-                    LaunchDarkly::Interfaces::DataSource::Status::OFF,
-                    @data_source_status_provider.status.last_error
-                  )
-                  break
-                when SyncResult::RECOVER
-                  @logger.info { "[LDClient] Recovery condition met, returning to primary synchronizer" }
-                  current_index = 0
-                when SyncResult::REMOVE
-                  @logger.info { "[LDClient] Removing synchronizer from list due to permanent failure" }
-                  @synchronizer_builders.delete_at(current_index)
-                else
-                  @logger.info { "[LDClient] Fallback condition met" }
-                  current_index += 1
-                end
-
-                current_index = 0 if current_index >= @synchronizer_builders.length
-
-                if @synchronizer_builders.length == 0
-                  @logger.warn { "[LDClient] No more synchronizers available" }
-                  @data_source_status_provider.update_status(
-                    LaunchDarkly::Interfaces::DataSource::Status::OFF,
-                    @data_source_status_provider.status.last_error
-                  )
-                  break
-                end
               rescue => e
-                @logger.error { "[LDClient] Failed to build synchronizer: #{e.message}" }
-                # Nothing will update the data after this, so do not leave the
-                # status at VALID from an initializer or an earlier synchronizer.
                 @data_source_status_provider.update_status(
-                  LaunchDarkly::Interfaces::DataSource::Status::OFF,
+                  LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
                   LaunchDarkly::Interfaces::DataSource::ErrorInfo.new(
                     LaunchDarkly::Interfaces::DataSource::ErrorInfo::UNKNOWN,
                     0,
@@ -519,8 +501,34 @@ module LaunchDarkly
                     Time.now
                   )
                 )
-                break
+                delay = synchronizers.park_current
+                @logger.error { "[LDClient] Failed to build synchronizer at index #{index}; backing off for #{delay.round}s: #{e.message}" }
+                break if @stop_event.wait(synchronizers.failover_delay)
+
+                synchronizers.next
+                next
               end
+
+              @logger.info { "[LDClient] Synchronizer[#{index}] #{sync.name} is starting" }
+
+              sync_result = consume_synchronizer_results(sync, synchronizers)
+
+              break if @stop_event.set?
+
+              case sync_result
+              when SyncResult::PARK
+                # The synchronizer is already parked.
+                break if @stop_event.wait(synchronizers.failover_delay)
+              when SyncResult::RECOVER
+                @logger.info { "[LDClient] Recovery condition met, returning to primary synchronizer" }
+                synchronizers.reset
+              when SyncResult::FDV1_FALLBACK_ENDED
+                @logger.info { "[LDClient] Fallback TTL elapsed, restarting FDv2 data sources" }
+                synchronizers.reset
+              when SyncResult::FALLBACK
+                @logger.info { "[LDClient] Fallback condition met" }
+              end
+              synchronizers.next
             end
           rescue => e
             @logger.error { "[LDClient] Error in synchronizer loop: #{e.message}" }
@@ -538,12 +546,13 @@ module LaunchDarkly
         # Consume results from a synchronizer until a condition is met or it fails.
         #
         # @param synchronizer [Object] The synchronizer
-        # @param check_recovery [Boolean] Whether to check recovery condition (healthy too long)
-        # @return [Symbol] One of {SyncResult::FALLBACK}, {SyncResult::RECOVER}, {SyncResult::REMOVE}, or {SyncResult::FDV1}
+        # @param synchronizers [SynchronizerList] The synchronizer list, whose current synchronizer is this one
+        # @return [Symbol] One of the {SyncResult} values
         #
-        def consume_synchronizer_results(synchronizer, check_recovery: false)
+        def consume_synchronizer_results(synchronizer, synchronizers)
+          started_at = @clock.call
           action_queue = Queue.new
-          timer = LaunchDarkly::Impl::RepeatingTask.new(10, 10, -> { action_queue.push("check") }, @logger, "FDv2-sync-cond-timer")
+          timer = LaunchDarkly::Impl::RepeatingTask.new(CONDITION_CHECK_INTERVAL, CONDITION_CHECK_INTERVAL, -> { action_queue.push("check") }, @logger, "FDv2-sync-cond-timer")
 
           # Start reader thread
           sync_reader = Thread.new do
@@ -551,6 +560,8 @@ module LaunchDarkly
               synchronizer.sync(@store) do |update|
                 action_queue.push(update)
               end
+            rescue => e
+              @logger.error { "[LDClient] Error running synchronizer '#{synchronizer.name}': #{e.message}" }
             ensure
               action_queue.push("quit")
             end
@@ -567,12 +578,16 @@ module LaunchDarkly
                 break if update == "quit"
 
                 if update == "check"
+                  return SyncResult::FDV1_FALLBACK_ENDED if synchronizers.maybe_end_fdv1_fallback
+
                   # Check condition periodically. One atomic read pairs the status with
                   # its monotonic time-in-state, so a verdict can never pair a stale
                   # state with a fresh duration.
                   current_status, seconds_in_state = @data_source_status_provider.status_and_seconds_in_state
-                  return SyncResult::RECOVER if check_recovery && recovery_condition(current_status, seconds_in_state)
-                  return SyncResult::FALLBACK if fallback_condition(current_status, seconds_in_state)
+                  # Time in the state is measured from no earlier than this synchronizer's start.
+                  seconds_in_state = [seconds_in_state, @clock.call - started_at].min
+                  return SyncResult::RECOVER if synchronizers.has_more_preferred_eligible? && recovery_condition(current_status, seconds_in_state)
+                  return SyncResult::FALLBACK if synchronizers.has_other_eligible? && fallback_condition(current_status, seconds_in_state)
                 end
                 next
               end
@@ -580,13 +595,19 @@ module LaunchDarkly
               @logger.info { "[LDClient] Synchronizer #{synchronizer.name} update: #{update.state}" }
               return SyncResult::FALLBACK if @stop_event.set?
 
+              synchronizers.reset_current_park_count if update.reset_threshold_met
+              # A VALID reset with no change set carries no data, so it changes neither the status nor readiness.
+              valid = update.state == LaunchDarkly::Interfaces::DataSource::Status::VALID
+              next if update.reset_threshold_met && valid && update.change_set.nil? && !update.fallback_to_fdv1
+
               # Handle the update
               if update.change_set.nil? || @store.apply(update.change_set, true)
                 valid = update.state == LaunchDarkly::Interfaces::DataSource::Status::VALID
                 record_environment_id(update.environment_id) if valid
 
-                # Update status
-                @data_source_status_provider.update_status(update.state, update.error)
+                # Update status. An OFF from a synchronizer is reported as INTERRUPTED.
+                state = update.state == LaunchDarkly::Interfaces::DataSource::Status::OFF ? LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED : update.state
+                @data_source_status_provider.update_status(state, update.error)
 
                 @ready_event.set if valid
               else
@@ -602,20 +623,58 @@ module LaunchDarkly
                 )
               end
 
-              return SyncResult::FDV1 if update.fallback_to_fdv1
+              # An OFF counts as an unexpected failure.
+              unexpected = update.unexpected_failure || update.state == LaunchDarkly::Interfaces::DataSource::Status::OFF
 
-              return SyncResult::REMOVE if update.state == LaunchDarkly::Interfaces::DataSource::Status::OFF
+              # The directive may ride along on a VALID update, whose change set has already been applied above.
+              if update.fallback_to_fdv1
+                ttl = fdv1_fallback_ttl
+                if synchronizers.current_fdv1_fallback?
+                  # The FDv1 fallback is already running, so the directive only replaces the Fallback TTL.
+                  synchronizers.extend_fdv1_fallback(ttl)
+                  @logger.debug { "[LDClient] FDv1 fallback requested again, retrying the configured synchronizers in #{ttl.round}s" }
+                else
+                  park_current(synchronizers, synchronizer.name, update.error) if unexpected
+                  synchronizers.fall_back_to_fdv1(ttl)
+                  if synchronizers.has_fdv1_fallback?
+                    @logger.warn { "[LDClient] Falling back to FDv1 protocol, retrying the configured synchronizers in #{ttl.round}s" }
+                  else
+                    @logger.warn { "[LDClient] Synchronizer requested FDv1 fallback but none configured, retrying the configured synchronizers in #{ttl.round}s" }
+                    @data_source_status_provider.update_status(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED, nil)
+                  end
+                  return SyncResult::FDV1
+                end
+              end
+
+              if unexpected
+                park_current(synchronizers, synchronizer.name, update.error)
+                return SyncResult::PARK
+              end
             end
           rescue => e
-            @logger.error { "[LDClient] Error consuming synchronizer results: #{e.message}" }
-            return SyncResult::REMOVE
+            @logger.error { "[LDClient] Error running synchronizer '#{synchronizer.name}': #{e.message}" }
+            error_info = LaunchDarkly::Interfaces::DataSource::ErrorInfo.new(LaunchDarkly::Interfaces::DataSource::ErrorInfo::UNKNOWN, 0, e.message, Time.now)
+            @data_source_status_provider.update_status(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED, error_info)
+            park_current(synchronizers, synchronizer.name, error_info)
+            return SyncResult::PARK
           ensure
             synchronizer.stop
             timer.stop
             sync_reader.join(0.5) if sync_reader.alive?
           end
 
-          SyncResult::REMOVE
+          # The synchronizer ended on its own, which is an unexpected failure unless the data system is stopping.
+          unless @stop_event.set?
+            error_info = LaunchDarkly::Interfaces::DataSource::ErrorInfo.new(
+              LaunchDarkly::Interfaces::DataSource::ErrorInfo::UNKNOWN,
+              0,
+              "Synchronizer shut down unexpectedly",
+              Time.now
+            )
+            @data_source_status_provider.update_status(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED, error_info)
+            park_current(synchronizers, synchronizer.name, error_info)
+          end
+          SyncResult::PARK
         end
 
         #
@@ -628,6 +687,26 @@ module LaunchDarkly
           return unless environment_id.is_a?(String) && !environment_id.empty?
 
           @environment_id_lock.synchronize { @environment_id = environment_id }
+        end
+
+        #
+        # Parks the current synchronizer after an unexpected failure, and logs it.
+        #
+        # @param synchronizers [SynchronizerList]
+        # @param name [String] the name of the current synchronizer
+        # @param error [LaunchDarkly::Interfaces::DataSource::ErrorInfo, nil] the error that caused the park
+        #
+        def park_current(synchronizers, name, error)
+          delay = synchronizers.park_current
+          detail = error&.message || "unknown error"
+          @logger.warn { "[LDClient] Synchronizer #{name} is backing off for #{delay.round}s after an unexpected error (#{detail}); it will be retried" }
+        end
+
+        #
+        # @return [Float] the Fallback TTL to use, in seconds
+        #
+        def fdv1_fallback_ttl
+          RetryState.jittered(FDV1_FALLBACK_TTL)
         end
 
         #

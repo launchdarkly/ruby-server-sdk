@@ -117,13 +117,14 @@ module LaunchDarkly
             initial_fetch = fetch(selector_store)
             unless initial_fetch.success?
               yield LaunchDarkly::Interfaces::DataSystem::Update.new(
-                state: LaunchDarkly::Interfaces::DataSource::Status::OFF,
+                state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
                 error: LaunchDarkly::Interfaces::DataSource::ErrorInfo.new(
                   LaunchDarkly::Interfaces::DataSource::ErrorInfo::STORE_ERROR,
                   0,
                   initial_fetch.error,
                   Time.now
-                )
+                ),
+                unexpected_failure: true
               )
               return
             end
@@ -147,13 +148,14 @@ module LaunchDarkly
                 yield update
               rescue => e
                 yield LaunchDarkly::Interfaces::DataSystem::Update.new(
-                  state: LaunchDarkly::Interfaces::DataSource::Status::OFF,
+                  state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
                   error: LaunchDarkly::Interfaces::DataSource::ErrorInfo.new(
                     LaunchDarkly::Interfaces::DataSource::ErrorInfo::UNKNOWN,
                     0,
                     "Error in test data synchronizer: #{e.message}",
                     Time.now
-                  )
+                  ),
+                  unexpected_failure: true
                 )
                 break
               end
@@ -219,13 +221,14 @@ module LaunchDarkly
               rescue => e
                 # Queue an error update
                 error_update = LaunchDarkly::Interfaces::DataSystem::Update.new(
-                  state: LaunchDarkly::Interfaces::DataSource::Status::OFF,
+                  state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
                   error: LaunchDarkly::Interfaces::DataSource::ErrorInfo.new(
                     LaunchDarkly::Interfaces::DataSource::ErrorInfo::STORE_ERROR,
                     0,
                     "Error processing flag update: #{e.message}",
                     Time.now
-                  )
+                  ),
+                  unexpected_failure: true
                 )
                 @update_queue.push(error_update)
               end
@@ -275,13 +278,14 @@ module LaunchDarkly
               rescue => e
                 # Queue an error update
                 error_update = LaunchDarkly::Interfaces::DataSystem::Update.new(
-                  state: LaunchDarkly::Interfaces::DataSource::Status::OFF,
+                  state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
                   error: LaunchDarkly::Interfaces::DataSource::ErrorInfo.new(
                     LaunchDarkly::Interfaces::DataSource::ErrorInfo::STORE_ERROR,
                     0,
                     "Error processing segment update: #{e.message}",
                     Time.now
-                  )
+                  ),
+                  unexpected_failure: true
                 )
                 @update_queue.push(error_update)
               end
