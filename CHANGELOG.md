@@ -2,6 +2,23 @@
 
 All notable changes to the LaunchDarkly Ruby SDK will be documented in this file. This project adheres to [Semantic Versioning](http://semver.org).
 
+## [8.21.0](https://github.com/launchdarkly/ruby-server-sdk/compare/8.20.2...8.21.0) (2026-12-21)
+
+
+### Features
+
+* Back off event delivery after unexpected failures instead of disabling it ([#547](https://github.com/launchdarkly/ruby-server-sdk/issues/547)) ([480693a](https://github.com/launchdarkly/ruby-server-sdk/commit/480693affc6e4ee2775d6082401ced5d9f6246df))
+
+
+### Bug Fixes
+
+* Clamp a below-minimum FDv2 poll interval to 30 seconds ([#554](https://github.com/launchdarkly/ruby-server-sdk/issues/554)) ([6d37ac7](https://github.com/launchdarkly/ruby-server-sdk/commit/6d37ac7b288e4d3a42f76b26af41c9401b619713))
+* Keep deleted flags deleted when FDv2 rewrites the persistent store after an outage ([#503](https://github.com/launchdarkly/ruby-server-sdk/issues/503)) ([9f33b74](https://github.com/launchdarkly/ruby-server-sdk/commit/9f33b740e0af7f6d0e6c78c33afa3c968f6d8794))
+* Keep migration op events out of context deduplication ([#546](https://github.com/launchdarkly/ruby-server-sdk/issues/546)) ([f8c1884](https://github.com/launchdarkly/ruby-server-sdk/commit/f8c188460abd3a72633b253b2fb4e1c010704923))
+* Prevent a file change queued during startup from replacing newer data ([#560](https://github.com/launchdarkly/ruby-server-sdk/issues/560)) ([915c5a3](https://github.com/launchdarkly/ruby-server-sdk/commit/915c5a37cb19120d0c1837a2fdc9d905b5dbfbb6))
+* Report OFF when an FDv2 synchronizer cannot be built ([#552](https://github.com/launchdarkly/ruby-server-sdk/issues/552)) ([8cefe05](https://github.com/launchdarkly/ruby-server-sdk/commit/8cefe05ec0a1e781a17519203a043c159ea8c76e))
+* Stop counting identify events in the deduplicatedUsers diagnostic counter ([#550](https://github.com/launchdarkly/ruby-server-sdk/issues/550)) ([72043f8](https://github.com/launchdarkly/ruby-server-sdk/commit/72043f8cee7dcb004c37b994ad2c3ac7a892b61b))
+
 ## [8.20.2](https://github.com/launchdarkly/ruby-server-sdk/compare/8.20.1...8.20.2) (2026-12-15)
 
 
