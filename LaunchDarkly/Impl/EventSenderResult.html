@@ -110,7 +110,8 @@
   <strong>This class is part of a private API.</strong>
   You should avoid using this class if possible, as it may be removed or be changed in the future.
 </p>
-
+<p>unexpected_failure is true when delivery was refused with an unexpected error, such as an
+invalid SDK key; the event processor then backs off instead of trying again at the next flush.</p>
 
   </div>
 </div>
@@ -137,31 +138,6 @@
 
   <h2>Instance Attribute Summary <small><a href="#" class="summary_toggle">collapse</a></small></h2>
   <ul class="summary">
-    
-      <li class="public ">
-  <span class="summary_signature">
-    
-      <a href="#must_shutdown-instance_method" title="#must_shutdown (instance method)">#<strong>must_shutdown</strong>  &#x21d2; Object </a>
-    
-
-    
-  </span>
-  
-  
-  
-    
-    
-  
-  
-  
-  
-  
-
-  
-    <span class="summary_desc"><div class='inline'><p>Returns the value of attribute must_shutdown.</p></div></span>
-  
-</li>
-
     
       <li class="public ">
   <span class="summary_signature">
@@ -213,6 +189,31 @@
 </li>
 
     
+      <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#unexpected_failure-instance_method" title="#unexpected_failure (instance method)">#<strong>unexpected_failure</strong>  &#x21d2; Object </a>
+    
+
+    
+  </span>
+  
+  
+  
+    
+    
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>Returns the value of attribute unexpected_failure.</p></div></span>
+  
+</li>
+
+    
   </ul>
 
 
@@ -224,66 +225,9 @@
     <h2>Instance Attribute Details</h2>
     
       
-      <span id="must_shutdown=-instance_method"></span>
-      <div class="method_details first">
-  <h3 class="signature first" id="must_shutdown-instance_method">
-  
-    #<strong>must_shutdown</strong>  &#x21d2; <tt>Object</tt> 
-  
-
-  
-
-  
-</h3><div class="docstring">
-  <div class="discussion">
-    <p>Returns the value of attribute must_shutdown</p>
-
-  </div>
-</div>
-<div class="tags">
-  
-<p class="tag_title">Returns:</p>
-<ul class="return">
-  
-    <li>
-      
-      
-        <span class='type'>(<tt>Object</tt>)</span>
-      
-      
-      
-        &mdash;
-        <div class='inline'><p>the current value of must_shutdown</p></div>
-      
-    </li>
-  
-</ul>
-
-</div><table class="source_code">
-  <tr>
-    <td>
-      <pre class="lines">
-
-
-12
-13
-14</pre>
-    </td>
-    <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/event_sender.rb', line 12</span>
-
-<span class='kw'>def</span> <span class='id identifier rubyid_must_shutdown'>must_shutdown</span>
-  <span class='ivar'>@must_shutdown</span>
-<span class='kw'>end</span></pre>
-    </td>
-  </tr>
-</table>
-</div>
-    
-      
       <span id="success=-instance_method"></span>
-      <div class="method_details ">
-  <h3 class="signature " id="success-instance_method">
+      <div class="method_details first">
+  <h3 class="signature first" id="success-instance_method">
   
     #<strong>success</strong>  &#x21d2; <tt>Object</tt> 
   
@@ -322,12 +266,12 @@
       <pre class="lines">
 
 
-12
-13
-14</pre>
+14
+15
+16</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/event_sender.rb', line 12</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/event_sender.rb', line 14</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_success'>success</span>
   <span class='ivar'>@success</span>
@@ -379,15 +323,72 @@
       <pre class="lines">
 
 
-12
-13
-14</pre>
+14
+15
+16</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/event_sender.rb', line 12</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/event_sender.rb', line 14</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_time_from_server'>time_from_server</span>
   <span class='ivar'>@time_from_server</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      
+      <span id="unexpected_failure=-instance_method"></span>
+      <div class="method_details ">
+  <h3 class="signature " id="unexpected_failure-instance_method">
+  
+    #<strong>unexpected_failure</strong>  &#x21d2; <tt>Object</tt> 
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Returns the value of attribute unexpected_failure</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Object</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>the current value of unexpected_failure</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+14
+15
+16</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/event_sender.rb', line 14</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_unexpected_failure'>unexpected_failure</span>
+  <span class='ivar'>@unexpected_failure</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -400,7 +401,7 @@
 </div>
 
       <div id="footer">
-  Generated on Thu Dec 17 15:46:51 2026 by
+  Generated on Mon Dec 21 17:59:49 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
   0.9.47 (ruby-3.2.11).
 </div>

@@ -1205,25 +1205,25 @@ those as strings is invalid.</p>
       <pre class="lines">
 
 
-475
-476
-477
-478
-479
-480
-481
-482
-483
-484
-485
-486
 487
 488
 489
-490</pre>
+490
+491
+492
+493
+494
+495
+496
+497
+498
+499
+500
+501
+502</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/context.rb', line 475</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/context.rb', line 487</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_create'>create</span><span class='lparen'>(</span><span class='id identifier rubyid_data'>data</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='id identifier rubyid_create_invalid_context'>create_invalid_context</span><span class='lparen'>(</span><span class='const'>ERR_NOT_HASH</span><span class='rparen'>)</span> <span class='kw'>unless</span> <span class='id identifier rubyid_data'>data</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span><span class='lparen'>(</span><span class='const'>Hash</span><span class='rparen'>)</span>
@@ -1307,18 +1307,6 @@ multi-kind context wrapping that one single-kind.</p>
       <pre class="lines">
 
 
-510
-511
-512
-513
-514
-515
-516
-517
-518
-519
-520
-521
 522
 523
 524
@@ -1333,10 +1321,22 @@ multi-kind context wrapping that one single-kind.</p>
 533
 534
 535
-536</pre>
+536
+537
+538
+539
+540
+541
+542
+543
+544
+545
+546
+547
+548</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/context.rb', line 510</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/context.rb', line 522</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_create_multi'>create_multi</span><span class='lparen'>(</span><span class='id identifier rubyid_contexts'>contexts</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='id identifier rubyid_create_invalid_context'>create_invalid_context</span><span class='lparen'>(</span><span class='const'>ERR_KIND_MULTI_NON_CONTEXT_ARRAY</span><span class='rparen'>)</span> <span class='kw'>unless</span> <span class='id identifier rubyid_contexts'>contexts</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span><span class='lparen'>(</span><span class='const'>Array</span><span class='rparen'>)</span>
@@ -1423,12 +1423,12 @@ a key and kind type.</p>
       <pre class="lines">
 
 
-453
-454
-455</pre>
+465
+466
+467</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/context.rb', line 453</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/context.rb', line 465</span>
 
 <span class='kw'>def</span> <span class='kw'>self</span><span class='period'>.</span><span class='id identifier rubyid_with_key'>with_key</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='comma'>,</span> <span class='id identifier rubyid_kind'>kind</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="#KIND_DEFAULT-constant" title="LaunchDarkly::LDContext::KIND_DEFAULT (constant)">KIND_DEFAULT</a></span></span><span class='rparen'>)</span>
   <span class='id identifier rubyid_create'>create</span><span class='lparen'>(</span><span class='lbrace'>{</span><span class='label'>key:</span> <span class='id identifier rubyid_key'>key</span><span class='comma'>,</span> <span class='label'>kind:</span> <span class='id identifier rubyid_kind'>kind</span><span class='rbrace'>}</span><span class='rparen'>)</span>
@@ -1502,14 +1502,6 @@ a hash is provided, it is first converted to an LDContext using the
       <pre class="lines">
 
 
-333
-334
-335
-336
-337
-338
-339
-340
 341
 342
 343
@@ -1529,10 +1521,18 @@ a hash is provided, it is first converted to an LDContext using the
 357
 358
 359
-360</pre>
+360
+361
+362
+363
+364
+365
+366
+367
+368</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/context.rb', line 333</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/context.rb', line 341</span>
 
 <span class='kw'>def</span> <span class='op'>==</span><span class='lparen'>(</span><span class='id identifier rubyid_other'>other</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_other'>other</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="" title="LaunchDarkly::LDContext (class)">LDContext</a></span></span><span class='period'>.</span><span class='id identifier rubyid_create'><span class='object_link'><a href="#create-class_method" title="LaunchDarkly::LDContext.create (method)">create</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_other'>other</span><span class='rparen'>)</span> <span class='kw'>if</span> <span class='id identifier rubyid_other'>other</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span> <span class='const'>Hash</span>
@@ -1610,13 +1610,13 @@ same as calling <code>LDContext.individual_context</code>.</p>
       <pre class="lines">
 
 
-373
-374
-375
-376</pre>
+381
+382
+383
+384</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/context.rb', line 373</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/context.rb', line 381</span>
 
 <span class='kw'>def</span> <span class='op'>[]</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>unless</span> <span class='id identifier rubyid_key'>key</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span> <span class='const'>Symbol</span> <span class='kw'>or</span> <span class='id identifier rubyid_key'>key</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span> <span class='const'>String</span>
@@ -1711,6 +1711,9 @@ values out of JSON objects or arrays, such as &quot;/address/street&quot;. Use
 a string name is therefore not found, and the result is nil.</p>
 <p>If the value is found, the return value is the attribute value;
 otherwise, it is nil.</p>
+<p>If the value is an array or a hash, this method returns the object that the context keeps.
+Do not modify this object. A change to it also changes the context, and analytics events
+use the changed context. If you must change the value, make a copy first.</p>
 
   </div>
 </div>
@@ -1751,13 +1754,13 @@ otherwise, it is nil.</p>
       <pre class="lines">
 
 
-198
-199
-200
-201</pre>
+202
+203
+204
+205</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/context.rb', line 198</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/context.rb', line 202</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_get_value'>get_value</span><span class='lparen'>(</span><span class='id identifier rubyid_attribute'>attribute</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_reference'>reference</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="Reference.html" title="LaunchDarkly::Reference (class)">Reference</a></span></span><span class='period'>.</span><span class='id identifier rubyid_create_literal'><span class='object_link'><a href="Reference.html#create_literal-class_method" title="LaunchDarkly::Reference.create_literal (method)">create_literal</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_attribute'>attribute</span><span class='rparen'>)</span>
@@ -1797,6 +1800,9 @@ lookup matches a symbol key. A path that crosses an attribute with a
 string name resolves to nil.</p>
 <p>If the value is found, the return value is the attribute value;
 otherwise, it is nil.</p>
+<p>If the value is an array or a hash, this method returns the object that the context keeps.
+Do not modify this object. A change to it also changes the context, and analytics events
+use the changed context. If you must change the value, make a copy first.</p>
 
   </div>
 </div>
@@ -1837,14 +1843,6 @@ otherwise, it is nil.</p>
       <pre class="lines">
 
 
-230
-231
-232
-233
-234
-235
-236
-237
 238
 239
 240
@@ -1867,10 +1865,18 @@ otherwise, it is nil.</p>
 257
 258
 259
-260</pre>
+260
+261
+262
+263
+264
+265
+266
+267
+268</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/context.rb', line 230</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/context.rb', line 238</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_get_value_for_reference'>get_value_for_reference</span><span class='lparen'>(</span><span class='id identifier rubyid_reference'>reference</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>unless</span> <span class='id identifier rubyid_valid?'>valid?</span>
@@ -1980,14 +1986,6 @@ or null if none.</p></div>
       <pre class="lines">
 
 
-301
-302
-303
-304
-305
-306
-307
-308
 309
 310
 311
@@ -2002,10 +2000,18 @@ or null if none.</p></div>
 320
 321
 322
-323</pre>
+323
+324
+325
+326
+327
+328
+329
+330
+331</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/context.rb', line 301</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/context.rb', line 309</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_individual_context'>individual_context</span><span class='lparen'>(</span><span class='id identifier rubyid_kind'>kind</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>unless</span> <span class='id identifier rubyid_valid?'>valid?</span>
@@ -2078,14 +2084,14 @@ zero.</p>
       <pre class="lines">
 
 
-271
-272
-273
-274
-275</pre>
+279
+280
+281
+282
+283</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/context.rb', line 271</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/context.rb', line 279</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_individual_context_count'>individual_context_count</span>
   <span class='kw'>return</span> <span class='int'>0</span> <span class='kw'>unless</span> <span class='id identifier rubyid_valid?'>valid?</span>
@@ -2338,6 +2344,9 @@ zero.</p>
   <div class="discussion">
     <p>Convert the LDContext to a hash. If the LDContext is invalid, the hash will contain an error key with the error
 message.</p>
+<p>The hash is new, but array and hash attribute values in it are the same objects that the
+context keeps. Do not modify them. A change to one of them also changes the context, and
+analytics events use the changed context.</p>
 
   </div>
 </div>
@@ -2363,22 +2372,22 @@ message.</p>
       <pre class="lines">
 
 
-394
-395
-396
-397
-398
-399
-400
-401
-402
-403
-404
-405
-406</pre>
+406
+407
+408
+409
+410
+411
+412
+413
+414
+415
+416
+417
+418</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/context.rb', line 394</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/context.rb', line 406</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_to_h'>to_h</span>
   <span class='kw'>return</span> <span class='lbrace'>{</span><span class='label'>error:</span> <span class='id identifier rubyid_error'>error</span><span class='rbrace'>}</span> <span class='kw'>unless</span> <span class='id identifier rubyid_valid?'>valid?</span>
@@ -2450,12 +2459,12 @@ message.</p>
       <pre class="lines">
 
 
-384
-385
-386</pre>
+392
+393
+394</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/context.rb', line 384</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/context.rb', line 392</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_to_json'>to_json</span><span class='lparen'>(</span><span class='op'>*</span><span class='id identifier rubyid_args'>args</span><span class='rparen'>)</span>
   <span class='const'>JSON</span><span class='period'>.</span><span class='id identifier rubyid_generate'>generate</span><span class='lparen'>(</span><span class='id identifier rubyid_to_h'>to_h</span><span class='comma'>,</span> <span class='op'>*</span><span class='id identifier rubyid_args'>args</span><span class='rparen'>)</span>
@@ -2576,7 +2585,7 @@ single-kind contexts. This may result in an invalid context (e.g. all single-kin
 </div>
 
       <div id="footer">
-  Generated on Thu Dec 17 15:46:50 2026 by
+  Generated on Mon Dec 21 17:59:48 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
   0.9.47 (ruby-3.2.11).
 </div>

@@ -237,12 +237,12 @@
       <pre class="lines">
 
 
-108
 109
-110</pre>
+110
+111</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 108</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 109</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span>
   <span class='ivar'>@reply</span> <span class='op'>=</span> <span class='const'>Concurrent</span><span class='op'>::</span><span class='const'>Semaphore</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='int'>0</span><span class='rparen'>)</span>
@@ -287,12 +287,12 @@
       <pre class="lines">
 
 
-112
 113
-114</pre>
+114
+115</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 112</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 113</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_completed'>completed</span>
   <span class='ivar'>@reply</span><span class='period'>.</span><span class='id identifier rubyid_release'>release</span>
@@ -330,12 +330,12 @@
       <pre class="lines">
 
 
-116
 117
-118</pre>
+118
+119</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 116</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 117</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_wait_for_completion'>wait_for_completion</span>
   <span class='ivar'>@reply</span><span class='period'>.</span><span class='id identifier rubyid_acquire'>acquire</span>
@@ -350,7 +350,7 @@
 </div>
 
       <div id="footer">
-  Generated on Thu Dec 17 15:46:50 2026 by
+  Generated on Mon Dec 21 17:59:48 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
   0.9.47 (ruby-3.2.11).
 </div>

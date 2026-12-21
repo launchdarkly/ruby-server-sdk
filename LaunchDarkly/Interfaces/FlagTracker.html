@@ -216,6 +216,8 @@ tracking does not have any context targeting rules, you must still pass a dummy 
 use the anonymous property: <code>LDContext.create({key: &quot;for-global-flags&quot;, kind: &quot;user&quot;, anonymous: true})</code>.</p>
 <p>The returned listener represents the subscription that was created by this method
 call; to unsubscribe, pass that object (not your listener) to <span class='object_link'><a href="#remove_listener-instance_method" title="LaunchDarkly::Interfaces::FlagTracker#remove_listener (method)">#remove_listener</a></span>.</p>
+<p>The values in each <span class='object_link'><a href="FlagValueChange.html" title="LaunchDarkly::Interfaces::FlagValueChange (class)">LaunchDarkly::Interfaces::FlagValueChange</a></span> come from flag evaluations. If a value is an array or a
+hash, it can be the same object that the SDK keeps in its flag data. Do not modify it.</p>
 
   </div>
 </div>
@@ -265,10 +267,10 @@ call; to unsubscribe, pass that object (not your listener) to <span class='objec
       <pre class="lines">
 
 
-73</pre>
+76</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/flag_tracker.rb', line 73</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/flag_tracker.rb', line 76</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_add_flag_value_change_listener'>add_flag_value_change_listener</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='comma'>,</span> <span class='id identifier rubyid_context'>context</span><span class='comma'>,</span> <span class='id identifier rubyid_listener'>listener</span><span class='rparen'>)</span> <span class='kw'>end</span></pre>
     </td>
@@ -401,7 +403,7 @@ flags are read on an as-needed basis.</p>
 </div>
 
       <div id="footer">
-  Generated on Thu Dec 17 15:46:49 2026 by
+  Generated on Mon Dec 21 17:59:47 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
   0.9.47 (ruby-3.2.11).
 </div>

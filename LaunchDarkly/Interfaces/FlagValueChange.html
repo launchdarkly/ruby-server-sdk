@@ -105,6 +105,9 @@
 <h2>Overview</h2><div class="docstring">
   <div class="discussion">
     <p>Change event fired when the evaluated value for the specified flag key has changed.</p>
+<p>The old and new values come from flag evaluations. If a value is an array or a hash, it can
+be the same object that the SDK keeps in its flag data. Do not modify it. A change to it also
+changes the stored flag value.</p>
 
   </div>
 </div>
@@ -298,14 +301,14 @@
       <pre class="lines">
 
 
-99
-100
-101
-102
-103</pre>
+106
+107
+108
+109
+110</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/flag_tracker.rb', line 99</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/flag_tracker.rb', line 106</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='comma'>,</span> <span class='id identifier rubyid_old_value'>old_value</span><span class='comma'>,</span> <span class='id identifier rubyid_new_value'>new_value</span><span class='rparen'>)</span>
   <span class='ivar'>@key</span> <span class='op'>=</span> <span class='id identifier rubyid_key'>key</span>
@@ -348,12 +351,12 @@
       <pre class="lines">
 
 
-92
-93
-94</pre>
+99
+100
+101</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/flag_tracker.rb', line 92</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/flag_tracker.rb', line 99</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_key'>key</span>
   <span class='ivar'>@key</span>
@@ -389,12 +392,12 @@
       <pre class="lines">
 
 
-94
-95
-96</pre>
+101
+102
+103</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/flag_tracker.rb', line 94</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/flag_tracker.rb', line 101</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_new_value'>new_value</span>
   <span class='ivar'>@new_value</span>
@@ -430,12 +433,12 @@
       <pre class="lines">
 
 
-93
-94
-95</pre>
+100
+101
+102</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/flag_tracker.rb', line 93</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/flag_tracker.rb', line 100</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_old_value'>old_value</span>
   <span class='ivar'>@old_value</span>
@@ -451,7 +454,7 @@
 </div>
 
       <div id="footer">
-  Generated on Thu Dec 17 15:46:52 2026 by
+  Generated on Mon Dec 21 17:59:49 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
   0.9.47 (ruby-3.2.11).
 </div>

@@ -447,12 +447,12 @@ predefined strategies (<span class='object_link'><a href="../DataSystem.html#def
       <pre class="lines">
 
 
-176
 177
-178</pre>
+178
+179</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/data_system/polling_data_source_builder.rb', line 176</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/data_system/polling_data_source_builder.rb', line 177</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span>
   <span class='ivar'>@requester</span> <span class='op'>=</span> <span class='kw'>nil</span>
@@ -602,19 +602,19 @@ directly; instead, pass the builder to <span class='object_link'><a href="Config
       <pre class="lines">
 
 
-222
-223
 224
 225
-226</pre>
+226
+227
+228</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/data_system/polling_data_source_builder.rb', line 222</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/data_system/polling_data_source_builder.rb', line 224</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_build'>build</span><span class='lparen'>(</span><span class='id identifier rubyid_sdk_key'>sdk_key</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_http_opts'>http_opts</span> <span class='op'>=</span> <span class='id identifier rubyid_build_http_config'>build_http_config</span>
   <span class='id identifier rubyid_requester'>requester</span> <span class='op'>=</span> <span class='ivar'>@requester</span> <span class='op'>||</span> <span class='const'><span class='object_link'><a href="../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Impl.html" title="LaunchDarkly::Impl (module)">Impl</a></span></span><span class='op'>::</span><span class='const'>DataSystem</span><span class='op'>::</span><span class='const'>HTTPFDv1PollingRequester</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='id identifier rubyid_sdk_key'>sdk_key</span><span class='comma'>,</span> <span class='id identifier rubyid_http_opts'>http_opts</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='rparen'>)</span>
-  <span class='const'><span class='object_link'><a href="../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Impl.html" title="LaunchDarkly::Impl (module)">Impl</a></span></span><span class='op'>::</span><span class='const'>DataSystem</span><span class='op'>::</span><span class='const'>PollingDataSource</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='ivar'>@poll_interval</span> <span class='op'>||</span> <span class='const'><span class='object_link'><a href="#DEFAULT_POLL_INTERVAL-constant" title="LaunchDarkly::DataSystem::FDv1PollingDataSourceBuilder::DEFAULT_POLL_INTERVAL (constant)">DEFAULT_POLL_INTERVAL</a></span></span><span class='comma'>,</span> <span class='id identifier rubyid_requester'>requester</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='period'>.</span><span class='id identifier rubyid_logger'>logger</span><span class='rparen'>)</span>
+  <span class='const'><span class='object_link'><a href="../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../Impl.html" title="LaunchDarkly::Impl (module)">Impl</a></span></span><span class='op'>::</span><span class='const'>DataSystem</span><span class='op'>::</span><span class='const'>PollingDataSource</span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='lbracket'>[</span><span class='ivar'>@poll_interval</span> <span class='op'>||</span> <span class='const'><span class='object_link'><a href="#DEFAULT_POLL_INTERVAL-constant" title="LaunchDarkly::DataSystem::FDv1PollingDataSourceBuilder::DEFAULT_POLL_INTERVAL (constant)">DEFAULT_POLL_INTERVAL</a></span></span><span class='comma'>,</span> <span class='const'><span class='object_link'><a href="#DEFAULT_POLL_INTERVAL-constant" title="LaunchDarkly::DataSystem::FDv1PollingDataSourceBuilder::DEFAULT_POLL_INTERVAL (constant)">DEFAULT_POLL_INTERVAL</a></span></span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_max'>max</span><span class='comma'>,</span> <span class='id identifier rubyid_requester'>requester</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='period'>.</span><span class='id identifier rubyid_logger'>logger</span><span class='rparen'>)</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -694,7 +694,8 @@ directly; instead, pass the builder to <span class='object_link'><a href="Config
   <div class="discussion">
     <p>Sets the polling interval in seconds.</p>
 <p>This controls how frequently the SDK polls LaunchDarkly for updates.
-The default is <span class='object_link'><a href="#DEFAULT_POLL_INTERVAL-constant" title="LaunchDarkly::DataSystem::FDv1PollingDataSourceBuilder::DEFAULT_POLL_INTERVAL (constant)">DEFAULT_POLL_INTERVAL</a></span> seconds.</p>
+The default and minimum is <span class='object_link'><a href="#DEFAULT_POLL_INTERVAL-constant" title="LaunchDarkly::DataSystem::FDv1PollingDataSourceBuilder::DEFAULT_POLL_INTERVAL (constant)">DEFAULT_POLL_INTERVAL</a></span> seconds; a lower
+value is raised to the minimum.</p>
 
   </div>
 </div>
@@ -741,13 +742,13 @@ The default is <span class='object_link'><a href="#DEFAULT_POLL_INTERVAL-constan
       <pre class="lines">
 
 
-189
-190
 191
-192</pre>
+192
+193
+194</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/data_system/polling_data_source_builder.rb', line 189</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/data_system/polling_data_source_builder.rb', line 191</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_poll_interval'>poll_interval</span><span class='lparen'>(</span><span class='id identifier rubyid_secs'>secs</span><span class='rparen'>)</span>
   <span class='ivar'>@poll_interval</span> <span class='op'>=</span> <span class='id identifier rubyid_secs'>secs</span>
@@ -887,13 +888,13 @@ custom requester implementation.</p>
       <pre class="lines">
 
 
-207
-208
 209
-210</pre>
+210
+211
+212</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/data_system/polling_data_source_builder.rb', line 207</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/data_system/polling_data_source_builder.rb', line 209</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_requester'>requester</span><span class='lparen'>(</span><span class='id identifier rubyid_requester'>requester</span><span class='rparen'>)</span>
   <span class='ivar'>@requester</span> <span class='op'>=</span> <span class='id identifier rubyid_requester'>requester</span>
@@ -972,7 +973,7 @@ factory set in <span class='object_link'><a href="../Config.html#socket_factory-
 </div>
 
       <div id="footer">
-  Generated on Thu Dec 17 15:46:51 2026 by
+  Generated on Mon Dec 21 17:59:48 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
   0.9.47 (ruby-3.2.11).
 </div>

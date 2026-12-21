@@ -717,12 +717,12 @@ forward, calls to get data will serve from the memory store.</p>
       <pre class="lines">
 
 
-223
-224
-225</pre>
+225
+226
+227</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 223</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 225</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_all'>all</span><span class='lparen'>(</span><span class='id identifier rubyid_kind'>kind</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_get_active_store'>get_active_store</span><span class='period'>.</span><span class='id identifier rubyid_all'>all</span><span class='lparen'>(</span><span class='id identifier rubyid_kind'>kind</span><span class='rparen'>)</span>
@@ -1047,7 +1047,9 @@ forward, calls to get data will serve from the memory store.</p>
 179
 180
 181
-182</pre>
+182
+183
+184</pre>
     </td>
     <td>
       <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 165</span>
@@ -1057,10 +1059,12 @@ forward, calls to get data will serve from the memory store.</p>
     <span class='kw'>return</span> <span class='kw'>nil</span> <span class='kw'>unless</span> <span class='id identifier rubyid_should_persist?'>should_persist?</span>
 
     <span class='kw'>begin</span>
-      <span class='comment'># Get all data from memory store and write to persistent store
+      <span class='comment'># Get all data from memory store and write to persistent store. Include the deleted
+</span>      <span class='comment'># items, so that the persistent store keeps the version of each deletion and an older
+</span>      <span class='comment'># update cannot add the item again.
 </span>      <span class='id identifier rubyid_all_data'>all_data</span> <span class='op'>=</span> <span class='lbrace'>{</span><span class='rbrace'>}</span>
       <span class='lbracket'>[</span><span class='const'><span class='object_link'><a href="../DataStore.html#FEATURES-constant" title="LaunchDarkly::Impl::DataStore::FEATURES (constant)">FEATURES</a></span></span><span class='comma'>,</span> <span class='const'><span class='object_link'><a href="../DataStore.html#SEGMENTS-constant" title="LaunchDarkly::Impl::DataStore::SEGMENTS (constant)">SEGMENTS</a></span></span><span class='rbracket'>]</span><span class='period'>.</span><span class='id identifier rubyid_each'>each</span> <span class='kw'>do</span> <span class='op'>|</span><span class='id identifier rubyid_kind'>kind</span><span class='op'>|</span>
-        <span class='id identifier rubyid_all_data'>all_data</span><span class='lbracket'>[</span><span class='id identifier rubyid_kind'>kind</span><span class='rbracket'>]</span> <span class='op'>=</span> <span class='ivar'>@memory_store</span><span class='period'>.</span><span class='id identifier rubyid_all'>all</span><span class='lparen'>(</span><span class='id identifier rubyid_kind'>kind</span><span class='rparen'>)</span>
+        <span class='id identifier rubyid_all_data'>all_data</span><span class='lbracket'>[</span><span class='id identifier rubyid_kind'>kind</span><span class='rbracket'>]</span> <span class='op'>=</span> <span class='ivar'>@memory_store</span><span class='period'>.</span><span class='id identifier rubyid_all_including_deleted'>all_including_deleted</span><span class='lparen'>(</span><span class='id identifier rubyid_kind'>kind</span><span class='rparen'>)</span>
       <span class='kw'>end</span>
       <span class='ivar'>@persistent_store</span><span class='period'>.</span><span class='id identifier rubyid_init'>init</span><span class='lparen'>(</span><span class='id identifier rubyid_all_data'>all_data</span><span class='rparen'>)</span>
     <span class='kw'>rescue</span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_e'>e</span>
@@ -1159,12 +1163,12 @@ forward, calls to get data will serve from the memory store.</p>
       <pre class="lines">
 
 
-213
-214
-215</pre>
+215
+216
+217</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 213</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 215</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_get'>get</span><span class='lparen'>(</span><span class='id identifier rubyid_kind'>kind</span><span class='comma'>,</span> <span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_get_active_store'>get_active_store</span><span class='period'>.</span><span class='id identifier rubyid_get'>get</span><span class='lparen'>(</span><span class='id identifier rubyid_kind'>kind</span><span class='comma'>,</span> <span class='id identifier rubyid_key'>key</span><span class='rparen'>)</span>
@@ -1232,12 +1236,12 @@ forward, calls to get data will serve from the memory store.</p>
       <pre class="lines">
 
 
-189
-190
-191</pre>
+191
+192
+193</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 189</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 191</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_get_active_store'>get_active_store</span>
   <span class='ivar'>@read_state</span><span class='period'>.</span><span class='id identifier rubyid_get'>get</span><span class='period'>.</span><span class='id identifier rubyid_active_store'>active_store</span>
@@ -1305,12 +1309,12 @@ forward, calls to get data will serve from the memory store.</p>
       <pre class="lines">
 
 
-246
-247
-248</pre>
+248
+249
+250</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 246</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 248</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_get_data_store_status_provider'>get_data_store_status_provider</span>
   <span class='ivar'>@read_state</span><span class='period'>.</span><span class='id identifier rubyid_get'>get</span><span class='period'>.</span><span class='id identifier rubyid_status_provider'>status_provider</span>
@@ -1375,12 +1379,12 @@ forward, calls to get data will serve from the memory store.</p>
       <pre class="lines">
 
 
-198
-199
-200</pre>
+200
+201
+202</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 198</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 200</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialized?'>initialized?</span>
   <span class='id identifier rubyid_get_active_store'>get_active_store</span><span class='period'>.</span><span class='id identifier rubyid_initialized?'>initialized?</span>
@@ -1445,12 +1449,12 @@ forward, calls to get data will serve from the memory store.</p>
       <pre class="lines">
 
 
-202
-203
-204</pre>
+204
+205
+206</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 202</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 204</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_memory_initialized?'>memory_initialized?</span>
   <span class='ivar'>@memory_store</span><span class='period'>.</span><span class='id identifier rubyid_initialized?'>initialized?</span>
@@ -1592,14 +1596,14 @@ it, directly or through any chain of dependencies in either graph.</p>
       <pre class="lines">
 
 
-235
-236
 237
 238
-239</pre>
+239
+240
+241</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 235</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/data_store/store.rb', line 237</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_set_external_dependencies'>set_external_dependencies</span><span class='lparen'>(</span><span class='id identifier rubyid_dependencies'>dependencies</span><span class='rparen'>)</span>
   <span class='ivar'>@lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
@@ -1753,7 +1757,7 @@ it, directly or through any chain of dependencies in either graph.</p>
 </div>
 
       <div id="footer">
-  Generated on Thu Dec 17 15:46:53 2026 by
+  Generated on Mon Dec 21 17:59:50 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
   0.9.47 (ruby-3.2.11).
 </div>

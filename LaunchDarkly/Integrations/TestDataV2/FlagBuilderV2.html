@@ -734,12 +734,12 @@
       <pre class="lines">
 
 
-390
-391
-392</pre>
+398
+399
+400</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/test_data_v2/flag_builder_v2.rb', line 390</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/test_data_v2/flag_builder_v2.rb', line 398</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_add_rule'>add_rule</span><span class='lparen'>(</span><span class='id identifier rubyid_flag_rule_builder'>flag_rule_builder</span><span class='rparen'>)</span>
   <span class='ivar'>@_rules</span> <span class='op'>&lt;&lt;</span> <span class='id identifier rubyid_flag_rule_builder'>flag_rule_builder</span>
@@ -876,14 +876,6 @@ consider it part of the public API, but it is still called from TestDataV2.</p>
       <pre class="lines">
 
 
-352
-353
-354
-355
-356
-357
-358
-359
 360
 361
 362
@@ -911,10 +903,18 @@ consider it part of the public API, but it is still called from TestDataV2.</p>
 384
 385
 386
-387</pre>
+387
+388
+389
+390
+391
+392
+393
+394
+395</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/test_data_v2/flag_builder_v2.rb', line 352</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/test_data_v2/flag_builder_v2.rb', line 360</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_build'>build</span><span class='lparen'>(</span><span class='id identifier rubyid_version'>version</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_base_flag_object'>base_flag_object</span> <span class='op'>=</span> <span class='lbrace'>{</span>
@@ -998,13 +998,13 @@ This undoes the effect of methods like <span class='object_link'><a href="#if_ma
       <pre class="lines">
 
 
-327
-328
-329
-330</pre>
+335
+336
+337
+338</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/test_data_v2/flag_builder_v2.rb', line 327</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/test_data_v2/flag_builder_v2.rb', line 335</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_clear_rules'>clear_rules</span>
   <span class='ivar'>@_rules</span> <span class='op'>=</span> <span class='lbracket'>[</span><span class='rbracket'>]</span>
@@ -1056,13 +1056,13 @@ This undoes the effect of methods like <span class='object_link'><a href="#varia
       <pre class="lines">
 
 
-338
-339
-340
-341</pre>
+346
+347
+348
+349</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/test_data_v2/flag_builder_v2.rb', line 338</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/test_data_v2/flag_builder_v2.rb', line 346</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_clear_targets'>clear_targets</span>
   <span class='ivar'>@_targets</span> <span class='op'>=</span> <span class='lbrace'>{</span><span class='rbrace'>}</span>
@@ -1247,12 +1247,12 @@ this also changes it to a boolean flag.</p>
       <pre class="lines">
 
 
-258
-259
-260</pre>
+266
+267
+268</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/test_data_v2/flag_builder_v2.rb', line 258</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/test_data_v2/flag_builder_v2.rb', line 266</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_if_match'>if_match</span><span class='lparen'>(</span><span class='id identifier rubyid_attribute'>attribute</span><span class='comma'>,</span> <span class='op'>*</span><span class='id identifier rubyid_values'>values</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_if_match_context'>if_match_context</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="../../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../LDContext.html" title="LaunchDarkly::LDContext (class)">LDContext</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../LDContext.html#KIND_DEFAULT-constant" title="LaunchDarkly::LDContext::KIND_DEFAULT (constant)">KIND_DEFAULT</a></span></span><span class='comma'>,</span> <span class='id identifier rubyid_attribute'>attribute</span><span class='comma'>,</span> <span class='op'>*</span><span class='id identifier rubyid_values'>values</span><span class='rparen'>)</span>
@@ -1362,13 +1362,13 @@ td.flag(&quot;flag&quot;)
       <pre class="lines">
 
 
-277
-278
-279
-280</pre>
+285
+286
+287
+288</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/test_data_v2/flag_builder_v2.rb', line 277</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/test_data_v2/flag_builder_v2.rb', line 285</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_if_match_context'>if_match_context</span><span class='lparen'>(</span><span class='id identifier rubyid_context_kind'>context_kind</span><span class='comma'>,</span> <span class='id identifier rubyid_attribute'>attribute</span><span class='comma'>,</span> <span class='op'>*</span><span class='id identifier rubyid_values'>values</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_flag_rule_builder'>flag_rule_builder</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="FlagRuleBuilderV2.html" title="LaunchDarkly::Integrations::TestDataV2::FlagRuleBuilderV2 (class)">FlagRuleBuilderV2</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="FlagRuleBuilderV2.html#initialize-instance_method" title="LaunchDarkly::Integrations::TestDataV2::FlagRuleBuilderV2#initialize (method)">new</a></span></span><span class='lparen'>(</span><span class='kw'>self</span><span class='rparen'>)</span>
@@ -1465,12 +1465,12 @@ td.flag(&quot;flag&quot;)
       <pre class="lines">
 
 
-297
-298
-299</pre>
+305
+306
+307</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/test_data_v2/flag_builder_v2.rb', line 297</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/test_data_v2/flag_builder_v2.rb', line 305</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_if_not_match'>if_not_match</span><span class='lparen'>(</span><span class='id identifier rubyid_attribute'>attribute</span><span class='comma'>,</span> <span class='op'>*</span><span class='id identifier rubyid_values'>values</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_if_not_match_context'>if_not_match_context</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="../../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../LDContext.html" title="LaunchDarkly::LDContext (class)">LDContext</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../LDContext.html#KIND_DEFAULT-constant" title="LaunchDarkly::LDContext::KIND_DEFAULT (constant)">KIND_DEFAULT</a></span></span><span class='comma'>,</span> <span class='id identifier rubyid_attribute'>attribute</span><span class='comma'>,</span> <span class='op'>*</span><span class='id identifier rubyid_values'>values</span><span class='rparen'>)</span>
@@ -1580,13 +1580,13 @@ td.flag(&quot;flag&quot;)
       <pre class="lines">
 
 
-316
-317
-318
-319</pre>
+324
+325
+326
+327</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/test_data_v2/flag_builder_v2.rb', line 316</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/test_data_v2/flag_builder_v2.rb', line 324</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_if_not_match_context'>if_not_match_context</span><span class='lparen'>(</span><span class='id identifier rubyid_context_kind'>context_kind</span><span class='comma'>,</span> <span class='id identifier rubyid_attribute'>attribute</span><span class='comma'>,</span> <span class='op'>*</span><span class='id identifier rubyid_values'>values</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_flag_rule_builder'>flag_rule_builder</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="FlagRuleBuilderV2.html" title="LaunchDarkly::Integrations::TestDataV2::FlagRuleBuilderV2 (class)">FlagRuleBuilderV2</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="FlagRuleBuilderV2.html#initialize-instance_method" title="LaunchDarkly::Integrations::TestDataV2::FlagRuleBuilderV2#initialize (method)">new</a></span></span><span class='lparen'>(</span><span class='kw'>self</span><span class='rparen'>)</span>
@@ -1833,6 +1833,9 @@ whenever targeting is off, and <code>true</code> when targeting is on.</p>
 a single variation, which is this value, and to return the same variation
 regardless of whether targeting is on or off. Any existing targets or rules
 are removed.</p>
+<p>The flag data keeps references to array and hash values. It does not copy them. Do not
+modify a value after you pass it to this method. A change to it also changes the flag data,
+so evaluations return the changed value.</p>
 
   </div>
 </div>
@@ -1879,12 +1882,12 @@ are removed.</p>
       <pre class="lines">
 
 
-181
-182
-183</pre>
+189
+190
+191</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/test_data_v2/flag_builder_v2.rb', line 181</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/test_data_v2/flag_builder_v2.rb', line 189</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_value_for_all'>value_for_all</span><span class='lparen'>(</span><span class='id identifier rubyid_value'>value</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_variations'>variations</span><span class='lparen'>(</span><span class='id identifier rubyid_value'>value</span><span class='rparen'>)</span><span class='period'>.</span><span class='id identifier rubyid_variation_for_all'>variation_for_all</span><span class='lparen'>(</span><span class='int'>0</span><span class='rparen'>)</span>
@@ -1957,16 +1960,16 @@ this also changes it to a boolean flag.</p>
       <pre class="lines">
 
 
-162
-163
-164
-165
 166
 167
-168</pre>
+168
+169
+170
+171
+172</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/test_data_v2/flag_builder_v2.rb', line 162</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/test_data_v2/flag_builder_v2.rb', line 166</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_variation_for_all'>variation_for_all</span><span class='lparen'>(</span><span class='id identifier rubyid_variation'>variation</span><span class='rparen'>)</span>
   <span class='kw'>if</span> <span class='const'><span class='object_link'><a href="../../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Impl.html" title="LaunchDarkly::Impl (module)">Impl</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Impl/Util.html" title="LaunchDarkly::Impl::Util (module)">Util</a></span></span><span class='period'>.</span><span class='id identifier rubyid_bool?'><span class='object_link'><a href="../../Impl/Util.html#bool%3F-class_method" title="LaunchDarkly::Impl::Util.bool? (method)">bool?</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_variation'>variation</span><span class='rparen'>)</span>
@@ -2071,14 +2074,6 @@ this also changes it to a boolean flag.</p>
       <pre class="lines">
 
 
-221
-222
-223
-224
-225
-226
-227
-228
 229
 230
 231
@@ -2091,10 +2086,18 @@ this also changes it to a boolean flag.</p>
 238
 239
 240
-241</pre>
+241
+242
+243
+244
+245
+246
+247
+248
+249</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/test_data_v2/flag_builder_v2.rb', line 221</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/test_data_v2/flag_builder_v2.rb', line 229</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_variation_for_key'>variation_for_key</span><span class='lparen'>(</span><span class='id identifier rubyid_context_kind'>context_kind</span><span class='comma'>,</span> <span class='id identifier rubyid_context_key'>context_key</span><span class='comma'>,</span> <span class='id identifier rubyid_variation'>variation</span><span class='rparen'>)</span>
   <span class='kw'>if</span> <span class='const'><span class='object_link'><a href="../../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Impl.html" title="LaunchDarkly::Impl (module)">Impl</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Impl/Util.html" title="LaunchDarkly::Impl::Util (module)">Util</a></span></span><span class='period'>.</span><span class='id identifier rubyid_bool?'><span class='object_link'><a href="../../Impl/Util.html#bool%3F-class_method" title="LaunchDarkly::Impl::Util.bool? (method)">bool?</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_variation'>variation</span><span class='rparen'>)</span>
@@ -2201,12 +2204,12 @@ this also changes it to a boolean flag.</p>
       <pre class="lines">
 
 
-202
-203
-204</pre>
+210
+211
+212</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/test_data_v2/flag_builder_v2.rb', line 202</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/test_data_v2/flag_builder_v2.rb', line 210</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_variation_for_user'>variation_for_user</span><span class='lparen'>(</span><span class='id identifier rubyid_user_key'>user_key</span><span class='comma'>,</span> <span class='id identifier rubyid_variation'>variation</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_variation_for_key'>variation_for_key</span><span class='lparen'>(</span><span class='const'><span class='object_link'><a href="../../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../LDContext.html" title="LaunchDarkly::LDContext (class)">LDContext</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../LDContext.html#KIND_DEFAULT-constant" title="LaunchDarkly::LDContext::KIND_DEFAULT (constant)">KIND_DEFAULT</a></span></span><span class='comma'>,</span> <span class='id identifier rubyid_user_key'>user_key</span><span class='comma'>,</span> <span class='id identifier rubyid_variation'>variation</span><span class='rparen'>)</span>
@@ -2231,6 +2234,9 @@ this also changes it to a boolean flag.</p>
 <p>The value may be of any valid JSON type. For instance, a boolean flag
 normally has <code>true, false</code>; a string-valued flag might have
 <code>'red', 'green'</code>; etc.</p>
+<p>The flag data keeps references to array and hash values. It does not copy them. Do not
+modify a value after you pass it to this method. A change to it also changes the flag data,
+so evaluations return the changed value.</p>
 
   </div>
 </div>
@@ -2292,13 +2298,13 @@ normally has <code>true, false</code>; a string-valued flag might have
       <pre class="lines">
 
 
-144
-145
-146
-147</pre>
+148
+149
+150
+151</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/test_data_v2/flag_builder_v2.rb', line 144</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/integrations/test_data_v2/flag_builder_v2.rb', line 148</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_variations'>variations</span><span class='lparen'>(</span><span class='op'>*</span><span class='id identifier rubyid_variations'>variations</span><span class='rparen'>)</span>
   <span class='ivar'>@_variations</span> <span class='op'>=</span> <span class='id identifier rubyid_variations'>variations</span>
@@ -2314,7 +2320,7 @@ normally has <code>true, false</code>; a string-valued flag might have
 </div>
 
       <div id="footer">
-  Generated on Thu Dec 17 15:46:54 2026 by
+  Generated on Mon Dec 21 17:59:51 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
   0.9.47 (ruby-3.2.11).
 </div>

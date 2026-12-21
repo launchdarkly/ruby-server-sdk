@@ -363,7 +363,6 @@
       <pre class="lines">
 
 
-133
 134
 135
 136
@@ -396,10 +395,14 @@
 163
 164
 165
-166</pre>
+166
+167
+168
+169
+170</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 133</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 134</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span><span class='lparen'>(</span><span class='id identifier rubyid_sdk_key'>sdk_key</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='comma'>,</span> <span class='id identifier rubyid_client'>client</span> <span class='op'>=</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='id identifier rubyid_diagnostic_accumulator'>diagnostic_accumulator</span> <span class='op'>=</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='id identifier rubyid_test_properties'>test_properties</span> <span class='op'>=</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_raise'>raise</span> <span class='const'>ArgumentError</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>sdk_key must not be nil</span><span class='tstring_end'>&quot;</span></span> <span class='kw'>if</span> <span class='id identifier rubyid_sdk_key'>sdk_key</span><span class='period'>.</span><span class='id identifier rubyid_nil?'>nil?</span>  <span class='comment'># see LDClient constructor comment on sdk_key
@@ -433,7 +436,10 @@
   <span class='ivar'>@timestamp_fn</span> <span class='op'>=</span> <span class='lparen'>(</span><span class='id identifier rubyid_test_properties'>test_properties</span> <span class='op'>||</span> <span class='lbrace'>{</span><span class='rbrace'>}</span><span class='rparen'>)</span><span class='lbracket'>[</span><span class='symbol'>:timestamp_fn</span><span class='rbracket'>]</span> <span class='op'>||</span> <span class='id identifier rubyid_proc'>proc</span> <span class='lbrace'>{</span> <span class='const'><span class='object_link'><a href="Impl.html" title="LaunchDarkly::Impl (module)">Impl</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Impl/Util.html" title="LaunchDarkly::Impl::Util (module)">Util</a></span></span><span class='period'>.</span><span class='id identifier rubyid_current_time_millis'><span class='object_link'><a href="Impl/Util.html#current_time_millis-class_method" title="LaunchDarkly::Impl::Util.current_time_millis (method)">current_time_millis</a></span></span> <span class='rbrace'>}</span>
   <span class='ivar'>@omit_anonymous_contexts</span> <span class='op'>=</span> <span class='id identifier rubyid_config'>config</span><span class='period'>.</span><span class='id identifier rubyid_omit_anonymous_contexts'>omit_anonymous_contexts</span>
 
-  <span class='const'><span class='object_link'><a href="EventDispatcher.html" title="LaunchDarkly::EventDispatcher (class)">EventDispatcher</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="EventDispatcher.html#initialize-instance_method" title="LaunchDarkly::EventDispatcher#initialize (method)">new</a></span></span><span class='lparen'>(</span><span class='ivar'>@inbox</span><span class='comma'>,</span> <span class='id identifier rubyid_sdk_key'>sdk_key</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='comma'>,</span> <span class='id identifier rubyid_diagnostic_accumulator'>diagnostic_accumulator</span><span class='comma'>,</span> <span class='id identifier rubyid_event_sender'>event_sender</span><span class='rparen'>)</span>
+  <span class='comment'># Only tests pass a cooldown tracker, to control its clock.
+</span>  <span class='id identifier rubyid_cooldown'>cooldown</span> <span class='op'>=</span> <span class='lparen'>(</span><span class='id identifier rubyid_test_properties'>test_properties</span> <span class='op'>||</span> <span class='lbrace'>{</span><span class='rbrace'>}</span><span class='rparen'>)</span><span class='lbracket'>[</span><span class='symbol'>:cooldown</span><span class='rbracket'>]</span>
+
+  <span class='const'><span class='object_link'><a href="EventDispatcher.html" title="LaunchDarkly::EventDispatcher (class)">EventDispatcher</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="EventDispatcher.html#initialize-instance_method" title="LaunchDarkly::EventDispatcher#initialize (method)">new</a></span></span><span class='lparen'>(</span><span class='ivar'>@inbox</span><span class='comma'>,</span> <span class='id identifier rubyid_sdk_key'>sdk_key</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='comma'>,</span> <span class='id identifier rubyid_diagnostic_accumulator'>diagnostic_accumulator</span><span class='comma'>,</span> <span class='id identifier rubyid_event_sender'>event_sender</span><span class='comma'>,</span> <span class='id identifier rubyid_cooldown'>cooldown</span><span class='rparen'>)</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -475,13 +481,13 @@
       <pre class="lines">
 
 
-207
-208
-209
-210</pre>
+211
+212
+213
+214</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 207</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 211</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_flush'>flush</span>
   <span class='comment'># flush is done asynchronously
@@ -520,19 +526,19 @@
       <pre class="lines">
 
 
-192
-193
-194
-195
 196
 197
 198
 199
 200
-201</pre>
+201
+202
+203
+204
+205</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 192</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 196</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_record_custom_event'>record_custom_event</span><span class='lparen'>(</span><span class='id identifier rubyid_context'>context</span><span class='comma'>,</span> <span class='id identifier rubyid_key'>key</span><span class='comma'>,</span> <span class='id identifier rubyid_data'>data</span> <span class='op'>=</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='id identifier rubyid_metric_value'>metric_value</span> <span class='op'>=</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='kw'>if</span> <span class='id identifier rubyid_metric_value'>metric_value</span><span class='period'>.</span><span class='id identifier rubyid_is_a?'>is_a?</span><span class='lparen'>(</span><span class='const'>Float</span><span class='rparen'>)</span> <span class='op'>&amp;&amp;</span> <span class='op'>!</span><span class='id identifier rubyid_metric_value'>metric_value</span><span class='period'>.</span><span class='id identifier rubyid_finite?'>finite?</span>
@@ -577,10 +583,6 @@
       <pre class="lines">
 
 
-168
-169
-170
-171
 172
 173
 174
@@ -594,10 +596,14 @@
 182
 183
 184
-185</pre>
+185
+186
+187
+188
+189</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 168</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 172</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_record_eval_event'>record_eval_event</span><span class='lparen'>(</span>
   <span class='id identifier rubyid_context'>context</span><span class='comma'>,</span>
@@ -650,13 +656,13 @@
       <pre class="lines">
 
 
-187
-188
-189
-190</pre>
+191
+192
+193
+194</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 187</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 191</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_record_identify_event'>record_identify_event</span><span class='lparen'>(</span><span class='id identifier rubyid_context'>context</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_target_context'>target_context</span> <span class='op'>=</span> <span class='op'>!</span><span class='ivar'>@omit_anonymous_contexts</span> <span class='op'>?</span> <span class='id identifier rubyid_context'>context</span> <span class='op'>:</span> <span class='id identifier rubyid_context'>context</span><span class='period'>.</span><span class='id identifier rubyid_without_anonymous_contexts'>without_anonymous_contexts</span>
@@ -695,12 +701,12 @@
       <pre class="lines">
 
 
-203
-204
-205</pre>
+207
+208
+209</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 203</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 207</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_record_migration_op_event'>record_migration_op_event</span><span class='lparen'>(</span><span class='id identifier rubyid_event'>event</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_post_to_inbox'>post_to_inbox</span><span class='lparen'>(</span><span class='id identifier rubyid_event'>event</span><span class='rparen'>)</span>
@@ -738,10 +744,6 @@
       <pre class="lines">
 
 
-212
-213
-214
-215
 216
 217
 218
@@ -751,10 +753,14 @@
 222
 223
 224
-225</pre>
+225
+226
+227
+228
+229</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 212</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 216</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_stop'>stop</span>
   <span class='comment'># final shutdown, which includes a final flush, is done synchronously
@@ -803,14 +809,14 @@
       <pre class="lines">
 
 
-228
-229
-230
-231
-232</pre>
+232
+233
+234
+235
+236</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 228</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 232</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_wait_until_inactive'>wait_until_inactive</span>
   <span class='id identifier rubyid_sync_msg'>sync_msg</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="TestSyncMessage.html" title="LaunchDarkly::TestSyncMessage (class)">TestSyncMessage</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="SynchronousMessage.html#initialize-instance_method" title="LaunchDarkly::SynchronousMessage#initialize (method)">new</a></span></span>
@@ -827,7 +833,7 @@
 </div>
 
       <div id="footer">
-  Generated on Thu Dec 17 15:46:50 2026 by
+  Generated on Mon Dec 21 17:59:48 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
   0.9.47 (ruby-3.2.11).
 </div>

@@ -299,17 +299,17 @@
       <pre class="lines">
 
 
-448
-449
-450
-451
-452
-453
-454
-455</pre>
+544
+545
+546
+547
+548
+549
+550
+551</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 448</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 544</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span><span class='lparen'>(</span><span class='id identifier rubyid_capacity'>capacity</span><span class='comma'>,</span> <span class='id identifier rubyid_logger'>logger</span><span class='rparen'>)</span>
   <span class='ivar'>@capacity</span> <span class='op'>=</span> <span class='id identifier rubyid_capacity'>capacity</span>
@@ -359,21 +359,21 @@
       <pre class="lines">
 
 
-457
-458
-459
-460
-461
-462
-463
-464
-465
-466
-467
-468</pre>
+553
+554
+555
+556
+557
+558
+559
+560
+561
+562
+563
+564</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 457</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 553</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_add_event'>add_event</span><span class='lparen'>(</span><span class='id identifier rubyid_event'>event</span><span class='rparen'>)</span>
   <span class='kw'>if</span> <span class='ivar'>@events</span><span class='period'>.</span><span class='id identifier rubyid_length'>length</span> <span class='op'>&lt;</span> <span class='ivar'>@capacity</span>
@@ -420,12 +420,12 @@
       <pre class="lines">
 
 
-470
-471
-472</pre>
+566
+567
+568</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 470</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 566</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_add_to_summary'>add_to_summary</span><span class='lparen'>(</span><span class='id identifier rubyid_event'>event</span><span class='rparen'>)</span>
   <span class='ivar'>@summarizer</span><span class='period'>.</span><span class='id identifier rubyid_summarize_event'>summarize_event</span><span class='lparen'>(</span><span class='id identifier rubyid_event'>event</span><span class='rparen'>)</span>
@@ -463,13 +463,13 @@
       <pre class="lines">
 
 
-484
-485
-486
-487</pre>
+580
+581
+582
+583</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 484</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 580</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_clear'>clear</span>
   <span class='ivar'>@events</span> <span class='op'>=</span> <span class='lbracket'>[</span><span class='rbracket'>]</span>
@@ -508,14 +508,14 @@
       <pre class="lines">
 
 
-478
-479
-480
-481
-482</pre>
+574
+575
+576
+577
+578</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 478</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 574</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_get_and_clear_dropped_count'>get_and_clear_dropped_count</span>
   <span class='id identifier rubyid_ret'>ret</span> <span class='op'>=</span> <span class='ivar'>@dropped_events</span>
@@ -555,12 +555,12 @@
       <pre class="lines">
 
 
-474
-475
-476</pre>
+570
+571
+572</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 474</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/events.rb', line 570</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_get_payload'>get_payload</span>
   <span class='const'><span class='object_link'><a href="FlushPayload.html" title="LaunchDarkly::FlushPayload (class)">FlushPayload</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='ivar'>@events</span><span class='comma'>,</span> <span class='ivar'>@summarizer</span><span class='period'>.</span><span class='id identifier rubyid_snapshot'>snapshot</span><span class='rparen'>)</span>
@@ -575,7 +575,7 @@
 </div>
 
       <div id="footer">
-  Generated on Thu Dec 17 15:46:50 2026 by
+  Generated on Mon Dec 21 17:59:48 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
   0.9.47 (ruby-3.2.11).
 </div>

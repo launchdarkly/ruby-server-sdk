@@ -530,61 +530,13 @@ so the returned FetchResult always reports <code>fallback_to_fdv1: false</code>.
 
 80
 81
-82
-83
-84
-85
-86
-87
-88
-89
-90
-91
-92
-93
-94
-95
-96
-97
-98
-99
-100
-101
-102
-103
-104
-105
-106</pre>
+82</pre>
     </td>
     <td>
       <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/integrations/file_data_source_v2.rb', line 80</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_fetch'>fetch</span><span class='lparen'>(</span><span class='id identifier rubyid_selector_store'>selector_store</span><span class='rparen'>)</span>
-  <span class='id identifier rubyid_result'>result</span> <span class='op'>=</span>
-    <span class='kw'>begin</span>
-      <span class='ivar'>@lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
-        <span class='kw'>if</span> <span class='ivar'>@closed</span>
-          <span class='kw'>next</span> <span class='const'><span class='object_link'><a href="../../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Result.html" title="LaunchDarkly::Result (class)">Result</a></span></span><span class='period'>.</span><span class='id identifier rubyid_fail'><span class='object_link'><a href="../../Result.html#fail-class_method" title="LaunchDarkly::Result.fail (method)">fail</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>FileDataV2 source has been closed</span><span class='tstring_end'>&#39;</span></span><span class='rparen'>)</span>
-        <span class='kw'>end</span>
-
-        <span class='id identifier rubyid_load_result'>load_result</span> <span class='op'>=</span> <span class='id identifier rubyid_load_all_to_changeset'>load_all_to_changeset</span>
-        <span class='kw'>next</span> <span class='id identifier rubyid_load_result'>load_result</span> <span class='kw'>unless</span> <span class='id identifier rubyid_load_result'>load_result</span><span class='period'>.</span><span class='id identifier rubyid_success?'>success?</span>
-
-        <span class='id identifier rubyid_change_set'>change_set</span> <span class='op'>=</span> <span class='id identifier rubyid_load_result'>load_result</span><span class='period'>.</span><span class='id identifier rubyid_value'>value</span>
-        <span class='id identifier rubyid_basis'>basis</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces.html" title="LaunchDarkly::Interfaces (module)">Interfaces</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSystem.html" title="LaunchDarkly::Interfaces::DataSystem (module)">DataSystem</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSystem/Basis.html" title="LaunchDarkly::Interfaces::DataSystem::Basis (class)">Basis</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="../../Interfaces/DataSystem/Basis.html#initialize-instance_method" title="LaunchDarkly::Interfaces::DataSystem::Basis#initialize (method)">new</a></span></span><span class='lparen'>(</span>
-          <span class='label'>change_set:</span> <span class='id identifier rubyid_change_set'>change_set</span><span class='comma'>,</span>
-          <span class='label'>persist:</span> <span class='kw'>false</span><span class='comma'>,</span>
-          <span class='label'>environment_id:</span> <span class='kw'>nil</span>
-        <span class='rparen'>)</span>
-
-        <span class='const'><span class='object_link'><a href="../../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Result.html" title="LaunchDarkly::Result (class)">Result</a></span></span><span class='period'>.</span><span class='id identifier rubyid_success'><span class='object_link'><a href="../../Result.html#success-class_method" title="LaunchDarkly::Result.success (method)">success</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_basis'>basis</span><span class='rparen'>)</span>
-      <span class='kw'>end</span>
-    <span class='kw'>rescue</span> <span class='op'>=&gt;</span> <span class='id identifier rubyid_e'>e</span>
-      <span class='ivar'>@logger</span><span class='period'>.</span><span class='id identifier rubyid_error'>error</span> <span class='lbrace'>{</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>[LDClient] Error fetching file data: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_e'>e</span><span class='period'>.</span><span class='id identifier rubyid_message'>message</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span> <span class='rbrace'>}</span>
-      <span class='const'><span class='object_link'><a href="../../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Result.html" title="LaunchDarkly::Result (class)">Result</a></span></span><span class='period'>.</span><span class='id identifier rubyid_fail'><span class='object_link'><a href="../../Result.html#fail-class_method" title="LaunchDarkly::Result.fail (method)">fail</a></span></span><span class='lparen'>(</span><span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>Error fetching file data: </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_e'>e</span><span class='period'>.</span><span class='id identifier rubyid_message'>message</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='id identifier rubyid_e'>e</span><span class='rparen'>)</span>
-    <span class='kw'>end</span>
-
-  <span class='const'><span class='object_link'><a href="../../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces.html" title="LaunchDarkly::Interfaces (module)">Interfaces</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSystem.html" title="LaunchDarkly::Interfaces::DataSystem (module)">DataSystem</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSystem/FetchResult.html" title="LaunchDarkly::Interfaces::DataSystem::FetchResult (class)">FetchResult</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="../../Interfaces/DataSystem/FetchResult.html#initialize-instance_method" title="LaunchDarkly::Interfaces::DataSystem::FetchResult#initialize (method)">new</a></span></span><span class='lparen'>(</span><span class='label'>result:</span> <span class='id identifier rubyid_result'>result</span><span class='comma'>,</span> <span class='label'>fallback_to_fdv1:</span> <span class='kw'>false</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_load_basis'>load_basis</span><span class='lparen'>(</span><span class='label'>discard_queued_updates:</span> <span class='kw'>false</span><span class='rparen'>)</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -703,19 +655,19 @@ so the returned FetchResult always reports <code>fallback_to_fdv1: false</code>.
       <pre class="lines">
 
 
-181
-182
-183
-184
-185
 186
 187
 188
 189
-190</pre>
+190
+191
+192
+193
+194
+195</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/integrations/file_data_source_v2.rb', line 181</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/integrations/file_data_source_v2.rb', line 186</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_stop'>stop</span>
   <span class='ivar'>@lock</span><span class='period'>.</span><span class='id identifier rubyid_synchronize'>synchronize</span> <span class='kw'>do</span>
@@ -810,11 +762,6 @@ and yields updates when files are modified.</p>
       <pre class="lines">
 
 
-118
-119
-120
-121
-122
 123
 124
 125
@@ -866,10 +813,15 @@ and yields updates when files are modified.</p>
 171
 172
 173
-174</pre>
+174
+175
+176
+177
+178
+179</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/integrations/file_data_source_v2.rb', line 118</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/integrations/file_data_source_v2.rb', line 123</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_sync'>sync</span><span class='lparen'>(</span><span class='id identifier rubyid_selector_store'>selector_store</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_listener'>listener</span> <span class='op'>=</span> <span class='kw'>nil</span>
@@ -886,7 +838,7 @@ and yields updates when files are modified.</p>
     <span class='id identifier rubyid_listener'>listener</span><span class='period'>.</span><span class='id identifier rubyid_stop'>stop</span> <span class='kw'>if</span> <span class='id identifier rubyid_closed'>closed</span>
   <span class='kw'>end</span>
 
-  <span class='id identifier rubyid_initial_fetch'>initial_fetch</span> <span class='op'>=</span> <span class='id identifier rubyid_fetch'>fetch</span><span class='lparen'>(</span><span class='id identifier rubyid_selector_store'>selector_store</span><span class='rparen'>)</span>
+  <span class='id identifier rubyid_initial_fetch'>initial_fetch</span> <span class='op'>=</span> <span class='id identifier rubyid_load_basis'>load_basis</span><span class='lparen'>(</span><span class='label'>discard_queued_updates:</span> <span class='kw'>true</span><span class='rparen'>)</span>
   <span class='kw'>unless</span> <span class='id identifier rubyid_initial_fetch'>initial_fetch</span><span class='period'>.</span><span class='id identifier rubyid_success?'>success?</span>
     <span class='id identifier rubyid_stop_listener'>stop_listener</span>
     <span class='kw'>yield</span> <span class='const'><span class='object_link'><a href="../../../LaunchDarkly.html" title="LaunchDarkly (module)">LaunchDarkly</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces.html" title="LaunchDarkly::Interfaces (module)">Interfaces</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSystem.html" title="LaunchDarkly::Interfaces::DataSystem (module)">DataSystem</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="../../Interfaces/DataSystem/Update.html" title="LaunchDarkly::Interfaces::DataSystem::Update (class)">Update</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="../../Interfaces/DataSystem/Update.html#initialize-instance_method" title="LaunchDarkly::Interfaces::DataSystem::Update#initialize (method)">new</a></span></span><span class='lparen'>(</span>
@@ -938,7 +890,7 @@ and yields updates when files are modified.</p>
 </div>
 
       <div id="footer">
-  Generated on Thu Dec 17 15:46:53 2026 by
+  Generated on Mon Dec 21 17:59:50 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
   0.9.47 (ruby-3.2.11).
 </div>

@@ -741,12 +741,12 @@ is (as far as the SDK knows) currently operational and tracking changes in this 
       <pre class="lines">
 
 
-769
-770
-771</pre>
+796
+797
+798</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/ldclient.rb', line 769</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/ldclient.rb', line 796</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_big_segment_store_status_provider'>big_segment_store_status_provider</span>
   <span class='ivar'>@big_segment_store_status_provider</span>
@@ -843,6 +843,9 @@ is (as far as the SDK knows) currently operational and tracking changes in this 
     <p>Returns a <span class='object_link'><a href="FeatureFlagsState.html" title="LaunchDarkly::FeatureFlagsState (class)">FeatureFlagsState</a></span> object that encapsulates the state of all feature flags for a given context,
 including the flag values and also metadata that can be used on the front end. This method does not
 send analytics events back to LaunchDarkly.</p>
+<p>If a flag value in the result is an array or a hash, it can be the same object that the SDK
+keeps in its flag data. Do not modify these objects. A change to one of them also changes
+the stored flag value. If you must change a value, make a copy first.</p>
 
   </div>
 </div>
@@ -963,33 +966,6 @@ of the JSON data if you are passing the flag state to the front end.</p></div>
       <pre class="lines">
 
 
-636
-637
-638
-639
-640
-641
-642
-643
-644
-645
-646
-647
-648
-649
-650
-651
-652
-653
-654
-655
-656
-657
-658
-659
-660
-661
-662
 663
 664
 665
@@ -1064,10 +1040,37 @@ of the JSON data if you are passing the flag state to the front end.</p></div>
 734
 735
 736
-737</pre>
+737
+738
+739
+740
+741
+742
+743
+744
+745
+746
+747
+748
+749
+750
+751
+752
+753
+754
+755
+756
+757
+758
+759
+760
+761
+762
+763
+764</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/ldclient.rb', line 636</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/ldclient.rb', line 663</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_all_flags_state'>all_flags_state</span><span class='lparen'>(</span><span class='id identifier rubyid_context'>context</span><span class='comma'>,</span> <span class='id identifier rubyid_options'>options</span><span class='op'>=</span><span class='lbrace'>{</span><span class='rbrace'>}</span><span class='rparen'>)</span>
   <span class='kw'>return</span> <span class='const'><span class='object_link'><a href="FeatureFlagsState.html" title="LaunchDarkly::FeatureFlagsState (class)">FeatureFlagsState</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'><span class='object_link'><a href="FeatureFlagsState.html#initialize-instance_method" title="LaunchDarkly::FeatureFlagsState#initialize (method)">new</a></span></span><span class='lparen'>(</span><span class='kw'>false</span><span class='rparen'>)</span> <span class='kw'>if</span> <span class='ivar'>@config</span><span class='period'>.</span><span class='id identifier rubyid_offline?'>offline?</span>
@@ -1200,16 +1203,16 @@ of the JSON data if you are passing the flag state to the front end.</p></div>
       <pre class="lines">
 
 
-755
-756
-757
-758
-759
-760
-761</pre>
+782
+783
+784
+785
+786
+787
+788</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/ldclient.rb', line 755</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/ldclient.rb', line 782</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_close'>close</span>
   <span class='id identifier rubyid_check_forked'>check_forked</span>
@@ -1346,12 +1349,12 @@ listener model.</p>
       <pre class="lines">
 
 
-778
-779
-780</pre>
+805
+806
+807</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/ldclient.rb', line 778</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/ldclient.rb', line 805</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_flag_tracker'>flag_tracker</span>
   <span class='ivar'>@flag_tracker</span>
@@ -1386,13 +1389,13 @@ listener model.</p>
       <pre class="lines">
 
 
-746
-747
-748
-749</pre>
+773
+774
+775
+776</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/ldclient.rb', line 746</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/ldclient.rb', line 773</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_flush'>flush</span>
   <span class='id identifier rubyid_check_forked'>check_forked</span>
@@ -1451,24 +1454,24 @@ until later; see <span class='object_link'><a href="#flush-instance_method" titl
       <pre class="lines">
 
 
-544
-545
-546
-547
-548
-549
-550
-551
-552
-553
-554
-555
-556
-557
-558</pre>
+564
+565
+566
+567
+568
+569
+570
+571
+572
+573
+574
+575
+576
+577
+578</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/ldclient.rb', line 544</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/ldclient.rb', line 564</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_identify'>identify</span><span class='lparen'>(</span><span class='id identifier rubyid_context'>context</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_check_forked'>check_forked</span>
@@ -1642,26 +1645,6 @@ a valid stage, then a default stage of 'off' will be used instead.</p>
       <pre class="lines">
 
 
-498
-499
-500
-501
-502
-503
-504
-505
-506
-507
-508
-509
-510
-511
-512
-513
-514
-515
-516
-517
 518
 519
 520
@@ -1672,10 +1655,30 @@ a valid stage, then a default stage of 'off' will be used instead.</p>
 525
 526
 527
-528</pre>
+528
+529
+530
+531
+532
+533
+534
+535
+536
+537
+538
+539
+540
+541
+542
+543
+544
+545
+546
+547
+548</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/ldclient.rb', line 498</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/ldclient.rb', line 518</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_migration_variation'>migration_variation</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='comma'>,</span> <span class='id identifier rubyid_context'>context</span><span class='comma'>,</span> <span class='id identifier rubyid_default_stage'>default_stage</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_check_forked'>check_forked</span>
@@ -1896,6 +1899,8 @@ For more information, see <a href="https://docs.launchdarkly.com/sdk/features/se
 containing the specified event name (key), context properties, and optional data.</p>
 <p>Note that event delivery is asynchronous, so the event may not actually be sent
 until later; see <span class='object_link'><a href="#flush-instance_method" title="LaunchDarkly::LDClient#flush (method)">#flush</a></span>.</p>
+<p>The SDK keeps a reference to the <code>data</code> object until it sends the event. Do not modify
+<code>data</code> after you call this method. If you modify it, the event contains the changed data.</p>
 <p>As of this version’s release date, the LaunchDarkly service does not support the <code>metricValue</code>
 parameter. As a result, specifying <code>metricValue</code> will not yet produce any different behavior
 from omitting it. Refer to the <a href="https://docs.launchdarkly.com/sdk/features/events#ruby">SDK reference guide</a>
@@ -1979,19 +1984,19 @@ for Data Export.</p></div>
       <pre class="lines">
 
 
-581
-582
-583
-584
-585
-586
-587
-588
-589
-590</pre>
+604
+605
+606
+607
+608
+609
+610
+611
+612
+613</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/ldclient.rb', line 581</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/ldclient.rb', line 604</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_track'>track</span><span class='lparen'>(</span><span class='id identifier rubyid_event_name'>event_name</span><span class='comma'>,</span> <span class='id identifier rubyid_context'>context</span><span class='comma'>,</span> <span class='id identifier rubyid_data'>data</span> <span class='op'>=</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='id identifier rubyid_metric_value'>metric_value</span> <span class='op'>=</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_check_forked'>check_forked</span>
@@ -2051,25 +2056,25 @@ automatically.</p>
       <pre class="lines">
 
 
-602
-603
-604
-605
-606
-607
-608
-609
-610
-611
-612
-613
-614
-615
-616
-617</pre>
+625
+626
+627
+628
+629
+630
+631
+632
+633
+634
+635
+636
+637
+638
+639
+640</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/ldclient.rb', line 602</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/ldclient.rb', line 625</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_track_migration_op'>track_migration_op</span><span class='lparen'>(</span><span class='id identifier rubyid_tracker'>tracker</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_check_forked'>check_forked</span>
@@ -2104,6 +2109,14 @@ automatically.</p>
 </h3><div class="docstring">
   <div class="discussion">
     <p>Determines the variation of a feature flag to present for a context.</p>
+<p>If the value is an array or a hash, the SDK can return the same object that it keeps in
+its flag data. Do not modify this object. A change to it also changes the stored flag
+value, so later evaluations and analytics events use the changed value. If you must
+change the value, make a copy first. <code>dup</code> copies only the top level. Use a deep copy,
+for example <code>Marshal.load(Marshal.dump(value))</code>, if you change nested values.</p>
+<p>The SDK keeps a reference to the <code>default</code> object until it sends analytics events. Do not
+modify <code>default</code> after you call this method. If you modify it, the events contain the
+changed value.</p>
 
   </div>
 </div>
@@ -2180,19 +2193,19 @@ condition making it impossible to find or evaluate the flag</p></div>
       <pre class="lines">
 
 
-338
-339
-340
-341
-342
-343
-344
-345
-346
-347</pre>
+348
+349
+350
+351
+352
+353
+354
+355
+356
+357</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/ldclient.rb', line 338</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/ldclient.rb', line 348</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_variation'>variation</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='comma'>,</span> <span class='id identifier rubyid_context'>context</span><span class='comma'>,</span> <span class='id identifier rubyid_default'>default</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_check_forked'>check_forked</span>
@@ -2228,6 +2241,14 @@ list of variations, and an object describing the main reason why this value was
 selected. See <span class='object_link'><a href="EvaluationDetail.html" title="LaunchDarkly::EvaluationDetail (class)">EvaluationDetail</a></span> for more on these properties.</p>
 <p>Calling <code>variation_detail</code> instead of <code>variation</code> also causes the &quot;reason&quot; data to
 be included in analytics events, if you are capturing detailed event data for this flag.</p>
+<p>If the result value is an array or a hash, the SDK can return the same object that it keeps in
+its flag data. Do not modify this object. A change to it also changes the stored flag
+value, so later evaluations and analytics events use the changed value. If you must
+change the value, make a copy first. <code>dup</code> copies only the top level. Use a deep copy,
+for example <code>Marshal.load(Marshal.dump(value))</code>, if you change nested values.</p>
+<p>The SDK keeps a reference to the <code>default</code> object until it sends analytics events. Do not
+modify <code>default</code> after you call this method. If you modify it, the events contain the
+changed value.</p>
 <p>For more information, see the reference guide on
 <a href="https://docs.launchdarkly.com/sdk/concepts/evaluation-reasons">Evaluation reasons</a>.</p>
 
@@ -2306,19 +2327,19 @@ condition making it impossible to find or evaluate the flag</p></div>
       <pre class="lines">
 
 
-372
-373
-374
-375
-376
-377
-378
-379
-380
-381</pre>
+392
+393
+394
+395
+396
+397
+398
+399
+400
+401</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/ldclient.rb', line 372</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/ldclient.rb', line 392</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_variation_detail'>variation_detail</span><span class='lparen'>(</span><span class='id identifier rubyid_key'>key</span><span class='comma'>,</span> <span class='id identifier rubyid_context'>context</span><span class='comma'>,</span> <span class='id identifier rubyid_default'>default</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_check_forked'>check_forked</span>
@@ -2340,7 +2361,7 @@ condition making it impossible to find or evaluate the flag</p></div>
 </div>
 
       <div id="footer">
-  Generated on Thu Dec 17 15:46:51 2026 by
+  Generated on Mon Dec 21 17:59:48 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
   0.9.47 (ruby-3.2.11).
 </div>

@@ -336,8 +336,6 @@
       <pre class="lines">
 
 
-18
-19
 20
 21
 22
@@ -352,10 +350,12 @@
 31
 32
 33
-34</pre>
+34
+35
+36</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/event_sender.rb', line 18</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/event_sender.rb', line 20</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span><span class='lparen'>(</span><span class='id identifier rubyid_sdk_key'>sdk_key</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='comma'>,</span> <span class='id identifier rubyid_retry_interval'>retry_interval</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="#DEFAULT_RETRY_INTERVAL-constant" title="LaunchDarkly::Impl::EventSender::DEFAULT_RETRY_INTERVAL (constant)">DEFAULT_RETRY_INTERVAL</a></span></span><span class='rparen'>)</span>
   <span class='ivar'>@sdk_key</span> <span class='op'>=</span> <span class='id identifier rubyid_sdk_key'>sdk_key</span>
@@ -428,8 +428,6 @@
       <pre class="lines">
 
 
-40
-41
 42
 43
 44
@@ -506,10 +504,17 @@
 115
 116
 117
-118</pre>
+118
+119
+120
+121
+122
+123
+124
+125</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/event_sender.rb', line 40</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/event_sender.rb', line 42</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_send_event_data'>send_event_data</span><span class='lparen'>(</span><span class='id identifier rubyid_event_data'>event_data</span><span class='comma'>,</span> <span class='id identifier rubyid_description'>description</span><span class='comma'>,</span> <span class='id identifier rubyid_is_diagnostic'>is_diagnostic</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_uri'>uri</span> <span class='op'>=</span> <span class='id identifier rubyid_is_diagnostic'>is_diagnostic</span> <span class='op'>?</span> <span class='ivar'>@diagnostic_uri</span> <span class='op'>:</span> <span class='ivar'>@events_uri</span>
@@ -576,13 +581,18 @@
         <span class='kw'>end</span>
         <span class='kw'>return</span> <span class='const'><span class='object_link'><a href="EventSenderResult.html" title="LaunchDarkly::Impl::EventSenderResult (class)">EventSenderResult</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='kw'>true</span><span class='comma'>,</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='id identifier rubyid_res_time'>res_time</span><span class='rparen'>)</span>
       <span class='kw'>end</span>
-      <span class='id identifier rubyid_must_shutdown'>must_shutdown</span> <span class='op'>=</span> <span class='op'>!</span><span class='const'><span class='object_link'><a href="../Impl.html" title="LaunchDarkly::Impl (module)">Impl</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Util.html" title="LaunchDarkly::Impl::Util (module)">Util</a></span></span><span class='period'>.</span><span class='id identifier rubyid_http_error_recoverable?'><span class='object_link'><a href="Util.html#http_error_recoverable%3F-class_method" title="LaunchDarkly::Impl::Util.http_error_recoverable? (method)">http_error_recoverable?</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_status'>status</span><span class='rparen'>)</span>
-      <span class='id identifier rubyid_can_retry'>can_retry</span> <span class='op'>=</span> <span class='op'>!</span><span class='id identifier rubyid_must_shutdown'>must_shutdown</span> <span class='op'>&amp;&amp;</span> <span class='id identifier rubyid_attempt'>attempt</span> <span class='op'>==</span> <span class='int'>0</span>
-      <span class='id identifier rubyid_message'>message</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../Impl.html" title="LaunchDarkly::Impl (module)">Impl</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Util.html" title="LaunchDarkly::Impl::Util (module)">Util</a></span></span><span class='period'>.</span><span class='id identifier rubyid_http_error_message'><span class='object_link'><a href="Util.html#http_error_message-class_method" title="LaunchDarkly::Impl::Util.http_error_message (method)">http_error_message</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_status'>status</span><span class='comma'>,</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>event delivery</span><span class='tstring_end'>&quot;</span></span><span class='comma'>,</span> <span class='id identifier rubyid_can_retry'>can_retry</span> <span class='op'>?</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>will retry</span><span class='tstring_end'>&quot;</span></span> <span class='op'>:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>some events were dropped</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
-      <span class='ivar'>@logger</span><span class='period'>.</span><span class='id identifier rubyid_error'>error</span> <span class='lbrace'>{</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>[LDClient] </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_message'>message</span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span> <span class='rbrace'>}</span>
-      <span class='kw'>if</span> <span class='id identifier rubyid_must_shutdown'>must_shutdown</span>
+      <span class='id identifier rubyid_error_description'>error_description</span> <span class='op'>=</span> <span class='const'><span class='object_link'><a href="../Impl.html" title="LaunchDarkly::Impl (module)">Impl</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Util.html" title="LaunchDarkly::Impl::Util (module)">Util</a></span></span><span class='period'>.</span><span class='id identifier rubyid_http_error_description'><span class='object_link'><a href="Util.html#http_error_description-class_method" title="LaunchDarkly::Impl::Util.http_error_description (method)">http_error_description</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_status'>status</span><span class='comma'>,</span> <span class='id identifier rubyid_is_diagnostic'>is_diagnostic</span> <span class='op'>?</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>diagnostic event delivery</span><span class='tstring_end'>&quot;</span></span> <span class='op'>:</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>event delivery</span><span class='tstring_end'>&quot;</span></span><span class='rparen'>)</span>
+      <span class='kw'>if</span> <span class='id identifier rubyid_status'>status</span> <span class='op'>==</span> <span class='int'>413</span>
+        <span class='comment'># Only this payload is too large: drop it without retrying, and leave delivery enabled
+</span>        <span class='comment'># so that later, smaller payloads can still succeed.
+</span>        <span class='ivar'>@logger</span><span class='period'>.</span><span class='id identifier rubyid_warn'>warn</span> <span class='lbrace'>{</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>[LDClient] </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_error_description'>error_description</span><span class='embexpr_end'>}</span><span class='tstring_content'> - the payload was too large; it was dropped and not retried</span><span class='tstring_end'>&quot;</span></span> <span class='rbrace'>}</span>
+        <span class='kw'>return</span> <span class='const'><span class='object_link'><a href="EventSenderResult.html" title="LaunchDarkly::Impl::EventSenderResult (class)">EventSenderResult</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='kw'>false</span><span class='comma'>,</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='kw'>nil</span><span class='rparen'>)</span>
+      <span class='kw'>end</span>
+      <span class='kw'>if</span> <span class='const'><span class='object_link'><a href="../Impl.html" title="LaunchDarkly::Impl (module)">Impl</a></span></span><span class='op'>::</span><span class='const'><span class='object_link'><a href="Util.html" title="LaunchDarkly::Impl::Util (module)">Util</a></span></span><span class='period'>.</span><span class='id identifier rubyid_classify_http_status'><span class='object_link'><a href="Util.html#classify_http_status-class_method" title="LaunchDarkly::Impl::Util.classify_http_status (method)">classify_http_status</a></span></span><span class='lparen'>(</span><span class='id identifier rubyid_status'>status</span><span class='rparen'>)</span> <span class='op'>==</span> <span class='symbol'>:unexpected</span>
+        <span class='ivar'>@logger</span><span class='period'>.</span><span class='id identifier rubyid_error'>error</span> <span class='lbrace'>{</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>[LDClient] </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_error_description'>error_description</span><span class='embexpr_end'>}</span><span class='tstring_content'> - the payload will not be retried</span><span class='tstring_end'>&quot;</span></span> <span class='rbrace'>}</span>
         <span class='kw'>return</span> <span class='const'><span class='object_link'><a href="EventSenderResult.html" title="LaunchDarkly::Impl::EventSenderResult (class)">EventSenderResult</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='kw'>false</span><span class='comma'>,</span> <span class='kw'>true</span><span class='comma'>,</span> <span class='kw'>nil</span><span class='rparen'>)</span>
       <span class='kw'>end</span>
+      <span class='ivar'>@logger</span><span class='period'>.</span><span class='id identifier rubyid_warn'>warn</span> <span class='lbrace'>{</span> <span class='tstring'><span class='tstring_beg'>&quot;</span><span class='tstring_content'>[LDClient] </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_error_description'>error_description</span><span class='embexpr_end'>}</span><span class='tstring_content'> - </span><span class='embexpr_beg'>#{</span><span class='id identifier rubyid_attempt'>attempt</span> <span class='op'>==</span> <span class='int'>0</span> <span class='op'>?</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>will retry</span><span class='tstring_end'>&#39;</span></span> <span class='op'>:</span> <span class='tstring'><span class='tstring_beg'>&#39;</span><span class='tstring_content'>some events were dropped</span><span class='tstring_end'>&#39;</span></span><span class='embexpr_end'>}</span><span class='tstring_end'>&quot;</span></span> <span class='rbrace'>}</span>
     <span class='kw'>end</span>
     <span class='comment'># used up our retries
 </span>    <span class='const'><span class='object_link'><a href="EventSenderResult.html" title="LaunchDarkly::Impl::EventSenderResult (class)">EventSenderResult</a></span></span><span class='period'>.</span><span class='id identifier rubyid_new'>new</span><span class='lparen'>(</span><span class='kw'>false</span><span class='comma'>,</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='kw'>nil</span><span class='rparen'>)</span>
@@ -637,12 +647,12 @@
       <pre class="lines">
 
 
-36
-37
-38</pre>
+38
+39
+40</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/event_sender.rb', line 36</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/impl/event_sender.rb', line 38</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_stop'>stop</span>
   <span class='ivar'>@http_client_pool</span><span class='period'>.</span><span class='id identifier rubyid_dispose_all'>dispose_all</span><span class='lparen'>(</span><span class='rparen'>)</span>
@@ -657,7 +667,7 @@
 </div>
 
       <div id="footer">
-  Generated on Thu Dec 17 15:46:51 2026 by
+  Generated on Mon Dec 21 17:59:49 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
   0.9.47 (ruby-3.2.11).
 </div>
