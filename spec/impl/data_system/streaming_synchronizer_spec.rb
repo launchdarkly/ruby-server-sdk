@@ -351,6 +351,37 @@ change_set_builder, envid)
             expect(update.change_set.changes.length).to eq(0)
           end
 
+          it "reports a goodbye with protocolFallbackTTL as a directive with its TTL" do
+            # A goodbye that carries a 60-second Fallback TTL.
+            event = MockSSEEvent.new(
+              LaunchDarkly::Interfaces::DataSystem::EventName::GOODBYE,
+              JSON.generate({ reason: "fdv1", protocolFallbackTTL: 60 })
+            )
+
+            # Process the goodbye.
+            update = synchronizer.send(:process_message, event, change_set_builder, envid)
+
+            # The update reports the directive and its TTL.
+            expect(update.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED)
+            expect(update.fallback_to_fdv1).to be true
+            expect(update.fallback_ttl).to eq(60)
+          end
+
+          it "reports a goodbye with a non-numeric protocolFallbackTTL as a directive with no TTL" do
+            # A goodbye whose Fallback TTL is not a number.
+            event = MockSSEEvent.new(
+              LaunchDarkly::Interfaces::DataSystem::EventName::GOODBYE,
+              JSON.generate({ reason: "fdv1", protocolFallbackTTL: "soon" })
+            )
+
+            # Process the goodbye.
+            update = synchronizer.send(:process_message, event, change_set_builder, envid)
+
+            # The update reports the directive without a TTL.
+            expect(update.fallback_to_fdv1).to be true
+            expect(update.fallback_ttl).to be_nil
+          end
+
           it "error event resets changeset builder" do
             server_intent = LaunchDarkly::Interfaces::DataSystem::ServerIntent.new(
               payload: LaunchDarkly::Interfaces::DataSystem::Payload.new(

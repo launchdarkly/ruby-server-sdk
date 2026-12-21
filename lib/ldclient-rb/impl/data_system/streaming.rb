@@ -330,7 +330,14 @@ module LaunchDarkly
           when LaunchDarkly::Interfaces::DataSystem::EventName::GOODBYE
             goodbye = LaunchDarkly::Impl::DataSystem::ProtocolV2::Goodbye.from_h(JSON.parse(message.data, symbolize_names: true))
             @logger.info { "[LDClient] SSE server received goodbye: #{goodbye.reason}" }
-            nil
+            if goodbye.fallback_to_fdv1
+              LaunchDarkly::Interfaces::DataSystem::Update.new(
+                state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
+                fallback_to_fdv1: true,
+                fallback_ttl: goodbye.fallback_ttl,
+                environment_id: envid
+              )
+            end
 
           when LaunchDarkly::Interfaces::DataSystem::EventName::ERROR
             error = LaunchDarkly::Impl::DataSystem::ProtocolV2::Error.from_h(JSON.parse(message.data, symbolize_names: true))
