@@ -1206,36 +1206,72 @@ module LaunchDarkly
             end
           end
 
-          it "signals readiness after the Fallback TTL when no synchronizers are configured" do
-            # Shortens the Fallback TTL.
-            stub_const("LaunchDarkly::Impl::DataSystem::FDv2::FDV1_FALLBACK_TTL", 0.2)
+          context "with no FDv2 synchronizer configured" do
+            # The synchronizer phase runs on its own thread after the ready event, so the tests
+            # wait on this event to make sure that the FDv1 fallback does not start later.
+            let(:fdv1_built) { Concurrent::Event.new }
+            let(:fdv1_builder) do
+              builder = double("fdv1_fallback_builder")
+              allow(builder).to receive(:build) { fdv1_built.set }
+              builder
+            end
 
-            # An initializer error accompanied by fallback_to_fdv1.
-            error_fetch = LaunchDarkly::Interfaces::DataSystem::FetchResult.new(
-              result: LaunchDarkly::Result.fail(
-                "boom",
-                LaunchDarkly::Impl::DataSource::UnexpectedResponseError.new(500)
-              ),
-              fallback_to_fdv1: true
-            )
+            it "applies the initializer payload and does not build the FDv1 fallback" do
+              td_initializer = LaunchDarkly::Integrations::TestDataV2.data_source
+              td_initializer.update(td_initializer.flag("initialflag").on(true))
+              initializer_fetch = td_initializer.test_data_ds_builder.build(sdk_key, config).fetch(nil)
+              fallback_fetch = LaunchDarkly::Interfaces::DataSystem::FetchResult.new(
+                result: initializer_fetch.result,
+                fallback_to_fdv1: true
+              )
 
-            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
-              .initializers([StubInitializerBuilder.new(error_fetch)])
-              .synchronizers(nil)
-              .build
+              data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+                .initializers([StubInitializerBuilder.new(fallback_fetch)])
+                .synchronizers(nil)
+                .fdv1_compatible_synchronizer(fdv1_builder)
+                .build
 
-            fdv2 = FDv2.new(sdk_key, config, data_system_config)
+              fdv2 = FDv2.new(sdk_key, config, data_system_config)
 
-            started = Impl::Util.monotonic_seconds
-            ready_event = fdv2.start
-            begin
-              # Wait for the data system to signal readiness.
-              expect(ready_event.wait(2)).to be true
+              ready_event = fdv2.start
+              begin
+                expect(ready_event.wait(2)).to be true
+                expect(fdv2.store.get(LaunchDarkly::Impl::DataStore::FEATURES, "initialflag")).not_to be_nil
+                expect(fdv2.data_source_status_provider.status.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::VALID)
+                expect(fdv1_built.wait(0.5)).to be false
+                expect(fdv1_builder).not_to have_received(:build)
+              ensure
+                fdv2.stop
+              end
+            end
 
-              # Readiness came after the jittered Fallback TTL, which is at least half of the TTL.
-              expect(Impl::Util.monotonic_seconds - started).to be >= 0.1
-            ensure
-              fdv2.stop
+            it "signals readiness without building the FDv1 fallback when the initializer fails" do
+              error_fetch = LaunchDarkly::Interfaces::DataSystem::FetchResult.new(
+                result: LaunchDarkly::Result.fail(
+                  "boom",
+                  LaunchDarkly::Impl::DataSource::UnexpectedResponseError.new(500)
+                ),
+                fallback_to_fdv1: true
+              )
+
+              data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+                .initializers([StubInitializerBuilder.new(error_fetch)])
+                .synchronizers(nil)
+                .fdv1_compatible_synchronizer(fdv1_builder)
+                .build
+
+              fdv2 = FDv2.new(sdk_key, config, data_system_config)
+
+              ready_event = fdv2.start
+              begin
+                # Readiness does not wait for the Fallback TTL.
+                expect(ready_event.wait(0.5)).to be true
+                expect(fdv2.data_source_status_provider.status.state).not_to eq(LaunchDarkly::Interfaces::DataSource::Status::OFF)
+                expect(fdv1_built.wait(0.5)).to be false
+                expect(fdv1_builder).not_to have_received(:build)
+              ensure
+                fdv2.stop
+              end
             end
           end
         end

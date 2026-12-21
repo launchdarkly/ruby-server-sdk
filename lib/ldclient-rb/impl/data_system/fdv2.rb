@@ -423,8 +423,10 @@ module LaunchDarkly
         # @return [void]
         #
         def run_synchronizers(fallback_ttl)
-          # If no synchronizers configured and no fallback in effect, just set ready and return
-          if @synchronizer_builders.empty? && fallback_ttl.nil?
+          # The FDv1 fallback only stands in for configured FDv2 synchronizers. Without an FDv2
+          # synchronizer, the SDK ignores the FDv1 Fallback Directive and does not start the fallback.
+          if @synchronizer_builders.empty?
+            @logger.warn { "[LDClient] Initializer requested FDv1 fallback, but no FDv2 synchronizer is configured; not falling back" } unless fallback_ttl.nil?
             @ready_event.set
             return
           end
