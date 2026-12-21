@@ -78,6 +78,10 @@ module LaunchDarkly
         # @return [LaunchDarkly::Interfaces::DataSystem::FetchResult]
         #
         def fetch(selector_store)
+          load_basis(discard_queued_updates: false)
+        end
+
+        private def load_basis(discard_queued_updates:)
           result =
             begin
               @lock.synchronize do
@@ -88,6 +92,7 @@ module LaunchDarkly
                 load_result = load_all_to_changeset
                 next load_result unless load_result.success?
 
+                @update_queue.clear if discard_queued_updates
                 change_set = load_result.value
                 basis = LaunchDarkly::Interfaces::DataSystem::Basis.new(
                   change_set: change_set,
@@ -130,7 +135,7 @@ module LaunchDarkly
             listener.stop if closed
           end
 
-          initial_fetch = fetch(selector_store)
+          initial_fetch = load_basis(discard_queued_updates: true)
           unless initial_fetch.success?
             stop_listener
             yield LaunchDarkly::Interfaces::DataSystem::Update.new(
