@@ -27,6 +27,11 @@ module LaunchDarkly
           expect(LaunchDarkly::Impl::DataSystem.fdv1_fallback_requested?({})).to be false
         end
 
+        it "matches the header value case-insensitively" do
+          headers = { 'X-LD-FD-Fallback' => 'TRUE' }
+          expect(LaunchDarkly::Impl::DataSystem.fdv1_fallback_requested?(headers)).to be true
+        end
+
         it "returns false when the header value is not 'true'" do
           headers = { 'X-LD-FD-Fallback' => 'false' }
           expect(LaunchDarkly::Impl::DataSystem.fdv1_fallback_requested?(headers)).to be false
@@ -52,6 +57,28 @@ module LaunchDarkly
           end
           headers = ci_container.new('x-ld-fd-fallback' => 'true')
           expect(LaunchDarkly::Impl::DataSystem.fdv1_fallback_requested?(headers)).to be true
+        end
+      end
+
+      RSpec.describe ".fdv1_fallback_ttl" do
+        it "returns the TTL header as whole seconds" do
+          headers = { 'X-LD-FD-Fallback' => 'true', 'X-LD-FD-Fallback-TTL' => '120' }
+          expect(LaunchDarkly::Impl::DataSystem.fdv1_fallback_ttl(headers)).to eq(120)
+        end
+
+        it "returns nil when the TTL header is absent" do
+          headers = { 'X-LD-FD-Fallback' => 'true' }
+          expect(LaunchDarkly::Impl::DataSystem.fdv1_fallback_ttl(headers)).to be_nil
+        end
+
+        it "returns nil when the TTL header is not a whole number" do
+          headers = { 'X-LD-FD-Fallback' => 'true', 'X-LD-FD-Fallback-TTL' => '1.5' }
+          expect(LaunchDarkly::Impl::DataSystem.fdv1_fallback_ttl(headers)).to be_nil
+        end
+
+        it "returns nil when there is no directive" do
+          headers = { 'X-LD-FD-Fallback-TTL' => '120' }
+          expect(LaunchDarkly::Impl::DataSystem.fdv1_fallback_ttl(headers)).to be_nil
         end
       end
 
@@ -218,6 +245,39 @@ module LaunchDarkly
             expect(fetch_result).to be_a(LaunchDarkly::Interfaces::DataSystem::FetchResult)
             expect(fetch_result.success?).to be false
             expect(fetch_result.fallback_to_fdv1).to be true
+          end
+
+          it "surfaces the Fallback TTL of a directive on a successful response" do
+            # A successful response whose headers carry the directive with a 120-second TTL.
+            headers = { LD_FD_FALLBACK_HEADER => 'true', LD_FD_FALLBACK_TTL_HEADER => '120' }
+            mock_requester = MockPollingRequester.new(
+              LaunchDarkly::Result.success(LaunchDarkly::Interfaces::DataSystem::ChangeSetBuilder.no_changes, headers)
+            )
+            ds = PollingDataSource.new(1.0, mock_requester, logger)
+
+            # Fetch once.
+            fetch_result = ds.fetch(MockSelectorStore.new(LaunchDarkly::Interfaces::DataSystem::Selector.no_selector))
+
+            # The result carries the directive and its TTL.
+            expect(fetch_result.fallback_to_fdv1).to be true
+            expect(fetch_result.fallback_ttl).to eq(120)
+          end
+
+          it "surfaces the Fallback TTL of a directive on an error response" do
+            # A 503 whose headers carry the directive with a 120-second TTL.
+            error_result = LaunchDarkly::Result.fail(
+              "failure message",
+              LaunchDarkly::Impl::DataSource::UnexpectedResponseError.new(503),
+              { LD_FD_FALLBACK_HEADER => 'true', LD_FD_FALLBACK_TTL_HEADER => '120' }
+            )
+            ds = PollingDataSource.new(1.0, MockPollingRequester.new(error_result), logger)
+
+            # Fetch once.
+            fetch_result = ds.fetch(MockSelectorStore.new(LaunchDarkly::Interfaces::DataSystem::Selector.no_selector))
+
+            # The result carries the directive and its TTL.
+            expect(fetch_result.fallback_to_fdv1).to be true
+            expect(fetch_result.fallback_ttl).to eq(120)
           end
 
           it "honors the fallback header regardless of case" do

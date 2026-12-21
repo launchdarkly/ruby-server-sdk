@@ -21,6 +21,7 @@ module LaunchDarkly
 
       LD_ENVID_HEADER = "X-LD-EnvID"
       LD_FD_FALLBACK_HEADER = "X-LD-FD-Fallback"
+      LD_FD_FALLBACK_TTL_HEADER = "X-LD-FD-Fallback-TTL"
 
       #
       # Reports whether the response headers signal that the SDK should fall
@@ -37,7 +38,21 @@ module LaunchDarkly
         value = lookup_header(headers, LD_FD_FALLBACK_HEADER)
         # http gem returns arrays for repeated headers; normalize to a string.
         value = value.first if value.is_a?(Array)
-        value == 'true'
+        value.is_a?(String) && value.casecmp?('true')
+      end
+
+      #
+      # Returns the Fallback TTL of the FDv1 Fallback Directive in the response headers.
+      #
+      # @param headers [#[], Hash, nil]
+      # @return [Integer, nil] the TTL in whole seconds, or nil if there is no directive or its TTL header is missing or malformed
+      #
+      def self.fdv1_fallback_ttl(headers)
+        return nil unless fdv1_fallback_requested?(headers)
+
+        value = lookup_header(headers, LD_FD_FALLBACK_TTL_HEADER)
+        value = value.first if value.is_a?(Array)
+        Integer(value, 10, exception: false) if value.is_a?(String)
       end
 
       # The largest response body that discard_response_body reads to keep the connection.
@@ -180,6 +195,7 @@ module LaunchDarkly
           until @stop.set?
             result = @requester.fetch(ss.selector)
             fallback = LaunchDarkly::Impl::DataSystem.fdv1_fallback_requested?(result.headers)
+            fallback_ttl = LaunchDarkly::Impl::DataSystem.fdv1_fallback_ttl(result.headers)
             envid = LaunchDarkly::Impl::DataSystem.lookup_header(result.headers, LD_ENVID_HEADER)
 
             if !result.success?
@@ -198,7 +214,8 @@ module LaunchDarkly
                     state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
                     error: error_info,
                     environment_id: envid,
-                    fallback_to_fdv1: fallback
+                    fallback_to_fdv1: fallback,
+                    fallback_ttl: fallback_ttl
                   )
                   break if @interrupt_event.wait(@poll_interval)
                   next
@@ -209,6 +226,7 @@ module LaunchDarkly
                   error: error_info,
                   environment_id: envid,
                   fallback_to_fdv1: fallback,
+                  fallback_ttl: fallback_ttl,
                   unexpected_failure: true
                 )
                 break
@@ -225,7 +243,8 @@ module LaunchDarkly
                 state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
                 error: error_info,
                 environment_id: envid,
-                fallback_to_fdv1: fallback
+                fallback_to_fdv1: fallback,
+                fallback_ttl: fallback_ttl
               )
             else
               successes += 1
@@ -234,6 +253,7 @@ module LaunchDarkly
                 change_set: result.value,
                 environment_id: envid,
                 fallback_to_fdv1: fallback,
+                fallback_ttl: fallback_ttl,
                 reset_threshold_met: successes == Impl::RetryState::POLLING_RESET_SUCCESSES
               )
             end
@@ -259,11 +279,13 @@ module LaunchDarkly
         # @return [LaunchDarkly::Interfaces::DataSystem::FetchResult]
         #
         private def poll(ss)
-          # Default to false so the rescue clause has a defined value even when an
+          # Default these so the rescue clause has defined values even when an
           # exception is raised before the header read below has had a chance to run.
           fallback = false
+          fallback_ttl = nil
           result = @requester.fetch(ss.selector)
           fallback = LaunchDarkly::Impl::DataSystem.fdv1_fallback_requested?(result.headers)
+          fallback_ttl = LaunchDarkly::Impl::DataSystem.fdv1_fallback_ttl(result.headers)
 
           unless result.success?
             if result.exception.is_a?(LaunchDarkly::Impl::DataSource::UnexpectedResponseError)
@@ -274,13 +296,15 @@ module LaunchDarkly
               @logger.warn { "[LDClient] #{http_error_message_result}" } if Impl::Util.http_error_recoverable?(status_code)
               return LaunchDarkly::Interfaces::DataSystem::FetchResult.new(
                 result: LaunchDarkly::Result.fail(http_error_message_result, result.exception),
-                fallback_to_fdv1: fallback
+                fallback_to_fdv1: fallback,
+                fallback_ttl: fallback_ttl
               )
             end
 
             return LaunchDarkly::Interfaces::DataSystem::FetchResult.new(
               result: LaunchDarkly::Result.fail(result.error || 'Failed to request payload', result.exception),
-              fallback_to_fdv1: fallback
+              fallback_to_fdv1: fallback,
+              fallback_ttl: fallback_ttl
             )
           end
 
@@ -296,7 +320,8 @@ module LaunchDarkly
 
           LaunchDarkly::Interfaces::DataSystem::FetchResult.new(
             result: LaunchDarkly::Result.success(basis),
-            fallback_to_fdv1: fallback
+            fallback_to_fdv1: fallback,
+            fallback_ttl: fallback_ttl
           )
         rescue => e
           # An exception can fire after we have already read the response
@@ -308,7 +333,8 @@ module LaunchDarkly
           @logger.debug { "[LDClient] Exception trace: #{e.backtrace}" }
           LaunchDarkly::Interfaces::DataSystem::FetchResult.new(
             result: LaunchDarkly::Result.fail(msg, e),
-            fallback_to_fdv1: fallback
+            fallback_to_fdv1: fallback,
+            fallback_ttl: fallback_ttl
           )
         end
       end

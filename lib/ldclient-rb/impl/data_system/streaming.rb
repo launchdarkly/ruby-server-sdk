@@ -101,6 +101,8 @@ module LaunchDarkly
           #      on_event, and on_error on the same SSE worker thread, so
           #      reads and writes here are single-threaded by construction.
           fdv1_fallback_pending = false
+          # The Fallback TTL of the latched directive, or nil if it carried none.
+          fdv1_fallback_ttl = nil
 
           base_uri = @http_config.base_uri + FDV2_STREAMING_ENDPOINT
           headers = Impl::Util.default_http_headers(@sdk_key, @config)
@@ -119,13 +121,16 @@ module LaunchDarkly
                 # Per-environment identifier: server sends it on every connect,
                 # but it never changes once known so only assign once.
                 envid ||= LaunchDarkly::Impl::DataSystem.lookup_header(headers, LD_ENVID_HEADER)
-                fdv1_fallback_pending = true if LaunchDarkly::Impl::DataSystem.fdv1_fallback_requested?(headers)
+                if LaunchDarkly::Impl::DataSystem.fdv1_fallback_requested?(headers)
+                  fdv1_fallback_pending = true
+                  fdv1_fallback_ttl = LaunchDarkly::Impl::DataSystem.fdv1_fallback_ttl(headers)
+                end
               end
             end
 
             client.on_event do |event|
               begin
-                update = process_message(event, change_set_builder, envid, fdv1_fallback_pending: fdv1_fallback_pending)
+                update = process_message(event, change_set_builder, envid, fdv1_fallback_pending: fdv1_fallback_pending, fdv1_fallback_ttl: fdv1_fallback_ttl)
                 next unless update
 
                 log_connection_result(true)
@@ -207,13 +212,15 @@ module LaunchDarkly
             client.on_error do |error|
               log_connection_result(false)
               fallback = false
+              fallback_ttl = nil
 
               if error.respond_to?(:headers) && error.headers
                 envid ||= LaunchDarkly::Impl::DataSystem.lookup_header(error.headers, LD_ENVID_HEADER)
                 fallback = true if LaunchDarkly::Impl::DataSystem.fdv1_fallback_requested?(error.headers)
+                fallback_ttl = LaunchDarkly::Impl::DataSystem.fdv1_fallback_ttl(error.headers)
               end
 
-              update = handle_error(error, envid, fallback)
+              update = handle_error(error, envid, fallback, fallback_ttl)
               @lock.synchronize do
                 # A failure ends the healthy period.
                 @reset_timer&.cancel
@@ -268,9 +275,11 @@ module LaunchDarkly
         #   or PAYLOAD_TRANSFERRED) is marked with fallback_to_fdv1: true so
         #   the consumer can engage the FDv1 Fallback Synchronizer after
         #   applying the in-flight ChangeSet.
+        # @param fdv1_fallback_ttl [Integer, nil] the Fallback TTL of the
+        #   pending directive, in seconds
         # @return [LaunchDarkly::Interfaces::DataSystem::Update, nil]
         #
-        private def process_message(message, change_set_builder, envid, fdv1_fallback_pending: false)
+        private def process_message(message, change_set_builder, envid, fdv1_fallback_pending: false, fdv1_fallback_ttl: nil)
           event_type = message.type
 
           # Handle heartbeat
@@ -290,7 +299,8 @@ module LaunchDarkly
               return LaunchDarkly::Interfaces::DataSystem::Update.new(
                 state: LaunchDarkly::Interfaces::DataSource::Status::VALID,
                 environment_id: envid,
-                fallback_to_fdv1: fdv1_fallback_pending
+                fallback_to_fdv1: fdv1_fallback_pending,
+                fallback_ttl: fdv1_fallback_ttl
               )
             end
             nil
@@ -338,7 +348,8 @@ module LaunchDarkly
               state: LaunchDarkly::Interfaces::DataSource::Status::VALID,
               change_set: change_set,
               environment_id: envid,
-              fallback_to_fdv1: fdv1_fallback_pending
+              fallback_to_fdv1: fdv1_fallback_pending,
+              fallback_ttl: fdv1_fallback_ttl
             )
 
           else
@@ -353,9 +364,10 @@ module LaunchDarkly
         # @param error [Exception]
         # @param envid [String, nil]
         # @param fallback [Boolean]
+        # @param fallback_ttl [Integer, nil]
         # @return [LaunchDarkly::Interfaces::DataSystem::Update, nil]
         #
-        private def handle_error(error, envid, fallback)
+        private def handle_error(error, envid, fallback, fallback_ttl = nil)
           return nil if @stopped.set?
 
           update = nil
@@ -376,6 +388,7 @@ module LaunchDarkly
                 state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
                 error: error_info,
                 fallback_to_fdv1: true,
+                fallback_ttl: fallback_ttl,
                 environment_id: envid,
                 unexpected_failure: !is_recoverable
               )

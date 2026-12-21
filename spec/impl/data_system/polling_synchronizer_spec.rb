@@ -517,6 +517,33 @@ module LaunchDarkly
             expect(valid.change_set.changes.length).to eq(1)
           end
 
+          it "reports the Fallback TTL of a directive in the response headers" do
+            # A successful response whose headers carry the directive with a 120-second TTL.
+            success = LaunchDarkly::Result.success(
+              LaunchDarkly::Interfaces::DataSystem::ChangeSetBuilder.no_changes,
+              { LD_FD_FALLBACK_HEADER => 'true', LD_FD_FALLBACK_TTL_HEADER => '120' }
+            )
+
+            synchronizer = PollingDataSource.new(0.01, ListBasedRequester.new([success]), logger)
+            updates = []
+
+            # Run sync until it yields one update.
+            thread = Thread.new do
+              synchronizer.sync(MockSelectorStore.new(LaunchDarkly::Interfaces::DataSystem::Selector.no_selector)) do |update|
+                updates << update
+                break
+              end
+            end
+
+            thread.join(1)
+            synchronizer.stop
+
+            # The update carries the directive and its TTL.
+            expect(updates.length).to eq(1)
+            expect(updates[0].fallback_to_fdv1).to be true
+            expect(updates[0].fallback_ttl).to eq(120)
+          end
+
           it "captures envid from error headers recoverable" do
             builder = LaunchDarkly::Interfaces::DataSystem::ChangeSetBuilder.new
             builder.start(LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_FULL)

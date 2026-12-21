@@ -575,6 +575,39 @@ change_set_builder, envid)
             end
           end
 
+          it "reports the Fallback TTL of a directive in the connection headers" do
+            updates = ListenerSpy.new
+
+            with_handlers(synchronizer, updates) do |handlers, _thread|
+              # The stream connects with the directive and a 120-second TTL, then delivers the server intent.
+              handlers[:on_connect].call({ LD_FD_FALLBACK_HEADER => "true", LD_FD_FALLBACK_TTL_HEADER => "120" })
+              handlers[:on_event].call(up_to_date)
+
+              # Wait for the update.
+              statuses = updates.wait_for_count(1)
+
+              # The update carries the directive and its TTL.
+              expect(statuses[0].fallback_to_fdv1).to be true
+              expect(statuses[0].fallback_ttl).to eq(120)
+            end
+          end
+
+          it "reports the Fallback TTL of a directive in an error response's headers" do
+            updates = ListenerSpy.new
+
+            with_handlers(synchronizer, updates) do |handlers, _thread|
+              # The stream connection gets a 503 that carries the directive with a 120-second TTL.
+              handlers[:on_error].call(SSE::Errors::HTTPStatusError.new(503, "Unavailable", { LD_FD_FALLBACK_HEADER => "true", LD_FD_FALLBACK_TTL_HEADER => "120" }))
+
+              # Wait for the update.
+              statuses = updates.wait_for_count(1)
+
+              # The update carries the directive and its TTL.
+              expect(statuses[0].fallback_to_fdv1).to be true
+              expect(statuses[0].fallback_ttl).to eq(120)
+            end
+          end
+
           it "reports the reset threshold once the stream has been healthy for the reset interval" do
             stub_const("LaunchDarkly::Impl::RetryState::STREAMING_RESET_INTERVAL", 0.1)
             updates = ListenerSpy.new
