@@ -66,6 +66,9 @@ module LaunchDarkly
       # The returned listener represents the subscription that was created by this method
       # call; to unsubscribe, pass that object (not your listener) to {#remove_listener}.
       #
+      # The values in each {FlagValueChange} come from flag evaluations. If a value is an array or a
+      # hash, it can be the same object that the SDK keeps in its flag data. Do not modify it.
+      #
       # @param key [String]
       # @param context [LaunchDarkly::LDContext]
       # @param listener [#update]
@@ -87,6 +90,10 @@ module LaunchDarkly
 
     #
     # Change event fired when the evaluated value for the specified flag key has changed.
+    #
+    # The old and new values come from flag evaluations. If a value is an array or a hash, it can
+    # be the same object that the SDK keeps in its flag data. Do not modify it. A change to it also
+    # changes the stored flag value.
     #
     class FlagValueChange
       attr_accessor :key

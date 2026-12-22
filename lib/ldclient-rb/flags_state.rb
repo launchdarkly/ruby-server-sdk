@@ -54,6 +54,9 @@ module LaunchDarkly
 
     # Returns the value of an individual feature flag at the time the state was recorded.
     # Returns nil if the flag returned the default value, or if there was no such flag.
+    #
+    # If the value is an array or a hash, it can be the same object that the SDK keeps in its
+    # flag data. Do not modify this object. A change to it also changes the stored flag value.
     def flag_value(key)
       @flag_values[key]
     end
@@ -63,6 +66,10 @@ module LaunchDarkly
     #
     # Do not use this method if you are passing data to the front end to "bootstrap" the JavaScript client.
     # Instead, use as_json.
+    #
+    # This method returns the hash that this object keeps, not a copy. Do not modify it. Array
+    # and hash values in it can be the same objects that the SDK keeps in its flag data. A change
+    # to one of them also changes the stored flag value.
     def values_map
       @flag_values
     end
@@ -73,6 +80,10 @@ module LaunchDarkly
     #
     # Do not rely on the exact shape of this data, as it may change in future to support the needs of
     # the JavaScript client.
+    #
+    # The result is a new hash, but the values in it are not copies. Array and hash flag values
+    # can be the same objects that the SDK keeps in its flag data, and `$flagsState` is the
+    # metadata that this object keeps. Do not modify these objects.
     def as_json(*) # parameter is unused, but may be passed if we're using the json gem
       ret = @flag_values.clone
       ret['$flagsState'] = @flag_metadata

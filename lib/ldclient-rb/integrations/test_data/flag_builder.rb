@@ -174,6 +174,10 @@ module LaunchDarkly
         # normally has `true, false`; a string-valued flag might have
         # `'red', 'green'`; etc.
         #
+        # The flag data keeps references to array and hash values. It does not copy them. Do not
+        # modify a value after you pass it to this method. A change to it also changes the flag data,
+        # so evaluations return the changed value.
+        #
         # @example A single variation
         #    td.flag('new-flag').variations(true)
         #
@@ -216,6 +220,10 @@ module LaunchDarkly
         # a single variation, which is this value, and to return the same variation
         # regardless of whether targeting is on or off. Any existing targets or rules
         # are removed.
+        #
+        # The flag data keeps references to array and hash values. It does not copy them. Do not
+        # modify a value after you pass it to this method. A change to it also changes the flag data,
+        # so evaluations return the changed value.
         #
         # @param value [Object] the desired value to be returned for all contexts
         # @return [FlagBuilder] the flag builder

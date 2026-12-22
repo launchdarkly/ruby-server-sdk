@@ -190,6 +190,10 @@ module LaunchDarkly
     # If the value is found, the return value is the attribute value;
     # otherwise, it is nil.
     #
+    # If the value is an array or a hash, this method returns the object that the context keeps.
+    # Do not modify this object. A change to it also changes the context, and analytics events
+    # use the changed context. If you must change the value, make a copy first.
+    #
     # @param attribute [String, Symbol]
     # @return [any]
     #
@@ -221,6 +225,10 @@ module LaunchDarkly
     #
     # If the value is found, the return value is the attribute value;
     # otherwise, it is nil.
+    #
+    # If the value is an array or a hash, this method returns the object that the context keeps.
+    # Do not modify this object. A change to it also changes the context, and analytics events
+    # use the changed context. If you must change the value, make a copy first.
     #
     # @param reference [Reference]
     # @return [any]
@@ -385,6 +393,10 @@ module LaunchDarkly
     #
     # Convert the LDContext to a hash. If the LDContext is invalid, the hash will contain an error key with the error
     # message.
+    #
+    # The hash is new, but array and hash attribute values in it are the same objects that the
+    # context keeps. Do not modify them. A change to one of them also changes the context, and
+    # analytics events use the changed context.
     #
     # @return [Hash]
     #
