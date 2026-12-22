@@ -329,7 +329,7 @@ module LaunchDarkly
 
           when LaunchDarkly::Interfaces::DataSystem::EventName::GOODBYE
             goodbye = LaunchDarkly::Impl::DataSystem::ProtocolV2::Goodbye.from_h(JSON.parse(message.data, symbolize_names: true))
-            @logger.info { "[LDClient] SSE server received goodbye: #{goodbye.reason}" }
+            @logger.info { "[LDClient] Goodbye was received from the LaunchDarkly connection with reason: '#{goodbye.reason}'." }
             # The goodbye's own directive takes precedence over a pending one from the connect headers.
             if goodbye.fallback_to_fdv1
               fdv1_fallback_pending = true

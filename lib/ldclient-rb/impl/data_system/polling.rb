@@ -248,7 +248,7 @@ module LaunchDarkly
               )
             elsif result.value.is_a?(LaunchDarkly::Impl::DataSystem::ProtocolV2::Goodbye)
               goodbye = result.value
-              @logger.info { "[LDClient] Polling response sent goodbye: #{goodbye.reason}" }
+              @logger.info { "[LDClient] Goodbye was received from the LaunchDarkly connection with reason: '#{goodbye.reason}'." }
               # The goodbye's own directive takes precedence over the header's.
               if goodbye.fallback_to_fdv1
                 fallback = true
@@ -327,6 +327,7 @@ module LaunchDarkly
 
           if result.value.is_a?(LaunchDarkly::Impl::DataSystem::ProtocolV2::Goodbye)
             goodbye = result.value
+            @logger.info { "[LDClient] Goodbye was received from the LaunchDarkly connection with reason: '#{goodbye.reason}'." }
             # The goodbye's own directive takes precedence over the header's.
             if goodbye.fallback_to_fdv1
               fallback = true
