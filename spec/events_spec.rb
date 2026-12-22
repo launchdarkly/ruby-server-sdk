@@ -602,6 +602,90 @@ module LaunchDarkly
         end
       end
 
+      it "sampled out do not suppress the index event for the context" do
+        with_processor_and_sender(default_config, starting_timestamp) do |ep, sender|
+          flag = LaunchDarkly::Impl::Model::FeatureFlag.new({key: "flagkey", variations: [true, false], samplingRatio: 0})
+          event = LaunchDarkly::Impl::MigrationOpEvent.new(
+            starting_timestamp+1,
+            context,
+            flag.key,
+            flag,
+            LaunchDarkly::Migrations::OP_READ,
+            LaunchDarkly::Migrations::STAGE_OFF,
+            EvaluationDetail.new(true, 0, EvaluationReason.off),
+            Set.new,
+            nil,
+            nil,
+            Set.new,
+            {}
+          )
+          ep.record_migration_op_event(event)
+          ep.record_custom_event(context, 'eventkey', { thing: 'stuff' })
+
+          output = flush_and_get_events(ep, sender)
+          expect(output.map { |e| e[:kind] }).to eq(['index', 'custom'])
+          expect(output[0]).to eq(index_event(default_config, context))
+        end
+      end
+
+      it "do not mark their context as seen" do
+        with_processor_and_sender(default_config, starting_timestamp) do |ep, sender|
+          flag = LaunchDarkly::Impl::Model::FeatureFlag.new({key: "flagkey", variations: [true, false]})
+          event = LaunchDarkly::Impl::MigrationOpEvent.new(
+            starting_timestamp+1,
+            context,
+            flag.key,
+            flag,
+            LaunchDarkly::Migrations::OP_READ,
+            LaunchDarkly::Migrations::STAGE_OFF,
+            EvaluationDetail.new(true, 0, EvaluationReason.off),
+            Set.new,
+            nil,
+            nil,
+            Set.new,
+            {}
+          )
+          ep.record_migration_op_event(event)
+          ep.record_custom_event(context, 'eventkey', { thing: 'stuff' })
+
+          output = flush_and_get_events(ep, sender)
+          expect(output.map { |e| e[:kind] }).to eq(['migration_op', 'index', 'custom'])
+          expect(output[1]).to eq(index_event(default_config, context))
+        end
+      end
+
+      it "do not suppress the index event for a later feature event" do
+        with_processor_and_sender(default_config, starting_timestamp) do |ep, sender|
+          flag = { key: "flagkey", version: 11 }
+          ep.record_migration_op_event(sampled_out_migration_op_event(context))
+          ep.record_eval_event(context, 'flagkey', 11, 1, 'value', nil, nil, true)
+
+          output = flush_and_get_events(ep, sender)
+          expect(output).to contain_exactly(
+            eq(index_event(default_config, context)),
+            eq(feature_event(default_config, flag, context, 1, 'value')),
+            include(:kind => "summary")
+          )
+        end
+      end
+
+      it "do not re-mark a context that left the cache after its evaluation" do
+        # A cache of one entry lets the second evaluation evict the first context. This copies a
+        # cache flush or eviction between migration_variation and track_migration_op.
+        config = Config.new(default_config_opts.merge(context_keys_capacity: 1))
+        other_context = LDContext.create({ kind: "user", key: "otherkey" })
+        with_processor_and_sender(config, starting_timestamp) do |ep, sender|
+          ep.record_eval_event(context, 'flagkey', 11, 1, 'value', nil, nil, false)
+          ep.record_eval_event(other_context, 'flagkey', 11, 1, 'value', nil, nil, false)
+          ep.record_migration_op_event(sampled_out_migration_op_event(context))
+          ep.record_custom_event(context, 'eventkey')
+
+          output = flush_and_get_events(ep, sender)
+          expect(output.map { |e| e[:kind] }).to eq(['index', 'index', 'index', 'custom', 'summary'])
+          expect(output[2]).to eq(index_event(config, context, starting_timestamp+2))
+        end
+      end
+
       it "reports invoked" do
         with_processor_and_sender(default_config, starting_timestamp) do |ep, sender|
           event = LaunchDarkly::Impl::MigrationOpEvent.new(
@@ -817,6 +901,44 @@ module LaunchDarkly
           })
         end
       end
+
+      it "does not count migration op events as deduplicated contexts" do
+        with_diagnostic_processor_and_sender(diagnostic_config) do |ep, sender|
+          sender.diagnostic_payloads.pop
+
+          ep.record_custom_event(context, 'event1')
+          ep.record_migration_op_event(sampled_out_migration_op_event(context))
+          flush_and_get_events(ep, sender)
+
+          periodic_event = sender.diagnostic_payloads.pop
+          expect(periodic_event).to include({
+            kind: 'diagnostic',
+            deduplicatedUsers: 0,
+          })
+        end
+      end
+    end
+
+    #
+    # @param context [LDContext]
+    # @return [LaunchDarkly::Impl::MigrationOpEvent] a migration op event whose flag samples it out
+    #
+    def sampled_out_migration_op_event(context)
+      flag = LaunchDarkly::Impl::Model::FeatureFlag.new({key: "flagkey", variations: [true, false], samplingRatio: 0})
+      LaunchDarkly::Impl::MigrationOpEvent.new(
+        starting_timestamp+1,
+        context,
+        flag.key,
+        flag,
+        LaunchDarkly::Migrations::OP_READ,
+        LaunchDarkly::Migrations::STAGE_OFF,
+        EvaluationDetail.new(true, 0, EvaluationReason.off),
+        Set.new,
+        nil,
+        nil,
+        Set.new,
+        {}
+      )
     end
 
     #
