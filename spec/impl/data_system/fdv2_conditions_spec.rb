@@ -49,6 +49,22 @@ module LaunchDarkly
             end
           end
         end
+
+        describe "fdv1_fallback_ttl" do
+          # A server TTL in (0, 1 hour] is used as is.
+          [0.5, 1, 3600].each do |server_ttl|
+            it "is the server TTL for #{server_ttl.inspect}" do
+              expect(subject.send(:fdv1_fallback_ttl, server_ttl)).to eq(server_ttl)
+            end
+          end
+
+          # Any other value gives the jittered default, which is between 30 and 60 minutes.
+          [nil, 0, -1, 3601, "60"].each do |server_ttl|
+            it "is the jittered default for #{server_ttl.inspect}" do
+              expect(subject.send(:fdv1_fallback_ttl, server_ttl)).to be_between(1800, 3600)
+            end
+          end
+        end
       end
     end
   end

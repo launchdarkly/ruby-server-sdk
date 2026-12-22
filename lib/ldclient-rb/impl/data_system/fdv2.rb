@@ -385,7 +385,7 @@ module LaunchDarkly
                     nil
                   )
                   @ready_event.set
-                  return fallback ? fdv1_fallback_ttl : nil
+                  return fallback ? fdv1_fallback_ttl(fetch_result.fallback_ttl) : nil
                 end
               else
                 @logger.warn { "[LDClient] Initializer #{initializer.name} failed: #{basis_result.error}" }
@@ -406,7 +406,7 @@ module LaunchDarkly
 
               # The fallback directive takes precedence over the regular failover algorithm,
               # so do not fall through to the next initializer when it is set.
-              return fdv1_fallback_ttl if fallback
+              return fdv1_fallback_ttl(fetch_result.fallback_ttl) if fallback
             rescue => e
               @logger.error { "[LDClient] Initializer failed with exception: #{e.message}" }
             end
@@ -630,7 +630,7 @@ module LaunchDarkly
 
               # The directive may ride along on a VALID update, whose change set has already been applied above.
               if update.fallback_to_fdv1
-                ttl = fdv1_fallback_ttl
+                ttl = fdv1_fallback_ttl(update.fallback_ttl)
                 if synchronizers.current_fdv1_fallback?
                   # The FDv1 fallback is already running, so the directive only replaces the Fallback TTL.
                   synchronizers.extend_fdv1_fallback(ttl)
@@ -705,9 +705,12 @@ module LaunchDarkly
         end
 
         #
-        # @return [Float] the Fallback TTL to use, in seconds
+        # @param server_ttl [Numeric, nil] the Fallback TTL from the server, in seconds
+        # @return [Numeric] the server's Fallback TTL if it is in (0, 1 hour], or else the jittered default, in seconds
         #
-        def fdv1_fallback_ttl
+        def fdv1_fallback_ttl(server_ttl)
+          return server_ttl if server_ttl.is_a?(Numeric) && server_ttl.positive? && server_ttl <= FDV1_FALLBACK_TTL
+
           RetryState.jittered(FDV1_FALLBACK_TTL)
         end
 

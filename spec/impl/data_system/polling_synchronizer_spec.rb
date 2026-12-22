@@ -517,6 +517,114 @@ module LaunchDarkly
             expect(valid.change_set.changes.length).to eq(1)
           end
 
+          it "reports the Fallback TTL of a directive in the response headers" do
+            # A successful response whose headers carry the directive with a 120-second TTL.
+            success = LaunchDarkly::Result.success(
+              LaunchDarkly::Interfaces::DataSystem::ChangeSetBuilder.no_changes,
+              { LD_FD_FALLBACK_HEADER => 'true', LD_FD_FALLBACK_TTL_HEADER => '120' }
+            )
+
+            synchronizer = PollingDataSource.new(0.01, ListBasedRequester.new([success]), logger)
+            updates = []
+
+            # Run sync until it yields one update.
+            thread = Thread.new do
+              synchronizer.sync(MockSelectorStore.new(LaunchDarkly::Interfaces::DataSystem::Selector.no_selector)) do |update|
+                updates << update
+                break
+              end
+            end
+
+            thread.join(1)
+            synchronizer.stop
+
+            # The update carries the directive and its TTL.
+            expect(updates.length).to eq(1)
+            expect(updates[0].fallback_to_fdv1).to be true
+            expect(updates[0].fallback_ttl).to eq(120)
+          end
+
+          it "reports the directive and Fallback TTL of a goodbye, and stops polling" do
+            # A goodbye with a 60-second TTL, in a response whose headers carry a 120-second TTL.
+            goodbye = LaunchDarkly::Result.success(
+              ProtocolV2::Goodbye.new(reason: "fdv1", fallback_to_fdv1: true, fallback_ttl: 60),
+              { LD_ENVID_HEADER => 'test-env', LD_FD_FALLBACK_HEADER => 'true', LD_FD_FALLBACK_TTL_HEADER => '120' }
+            )
+
+            synchronizer = PollingDataSource.new(0.01, ListBasedRequester.new([goodbye]), logger)
+            updates = []
+
+            # Run sync, collecting every update it yields.
+            thread = Thread.new do
+              synchronizer.sync(MockSelectorStore.new(LaunchDarkly::Interfaces::DataSystem::Selector.no_selector)) do |update|
+                updates << update
+              end
+            end
+
+            # Sync returns within a second, without a stop.
+            expect(thread.join(1)).not_to be_nil
+
+            # The only update carries the goodbye's directive and TTL instead of the header's.
+            expect(updates.length).to eq(1)
+            expect(updates[0].state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED)
+            expect(updates[0].fallback_to_fdv1).to be true
+            expect(updates[0].fallback_ttl).to eq(60)
+            expect(updates[0].environment_id).to eq('test-env')
+            expect(updates[0].change_set).to be_nil
+          end
+
+          it "reports the directive in the headers of a goodbye response, and stops polling" do
+            # A goodbye without a directive, in a response whose headers carry one with a 120-second TTL.
+            goodbye = LaunchDarkly::Result.success(
+              ProtocolV2::Goodbye.new(reason: "fdv1"),
+              { LD_FD_FALLBACK_HEADER => 'true', LD_FD_FALLBACK_TTL_HEADER => '120' }
+            )
+
+            synchronizer = PollingDataSource.new(0.01, ListBasedRequester.new([goodbye]), logger)
+            updates = []
+
+            # Run sync, collecting every update it yields.
+            thread = Thread.new do
+              synchronizer.sync(MockSelectorStore.new(LaunchDarkly::Interfaces::DataSystem::Selector.no_selector)) do |update|
+                updates << update
+              end
+            end
+
+            # Sync returns within a second, without a stop.
+            expect(thread.join(1)).not_to be_nil
+
+            # The only update carries the header's directive and TTL.
+            expect(updates.length).to eq(1)
+            expect(updates[0].state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED)
+            expect(updates[0].fallback_to_fdv1).to be true
+            expect(updates[0].fallback_ttl).to eq(120)
+          end
+
+          it "keeps polling after a goodbye without a directive" do
+            goodbye = LaunchDarkly::Result.success(ProtocolV2::Goodbye.new(reason: "maintenance"), {})
+            change_set = LaunchDarkly::Interfaces::DataSystem::ChangeSetBuilder.no_changes
+            success = LaunchDarkly::Result.success(change_set, {})
+
+            synchronizer = PollingDataSource.new(0.01, ListBasedRequester.new([goodbye, success]), logger)
+            updates = []
+
+            # Run sync until it yields one update.
+            thread = Thread.new do
+              synchronizer.sync(MockSelectorStore.new(LaunchDarkly::Interfaces::DataSystem::Selector.no_selector)) do |update|
+                updates << update
+                break
+              end
+            end
+
+            thread.join(1)
+            synchronizer.stop
+
+            # The goodbye yields nothing, so the first update comes from the next poll.
+            expect(updates.length).to eq(1)
+            expect(updates[0].state).to eq(LaunchDarkly::Interfaces::DataSource::Status::VALID)
+            expect(updates[0].change_set).to be(change_set)
+          end
+
           it "captures envid from error headers recoverable" do
             builder = LaunchDarkly::Interfaces::DataSystem::ChangeSetBuilder.new
             builder.start(LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_FULL)

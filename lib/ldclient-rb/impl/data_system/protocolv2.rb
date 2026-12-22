@@ -169,11 +169,21 @@ module LaunchDarkly
           # @return [String] The reason for goodbye
           attr_reader :reason
 
+          # @return [Boolean] True if the goodbye carries the FDv1 Fallback Directive in its protocolFallbackTTL field
+          attr_reader :fallback_to_fdv1
+
+          # @return [Numeric, nil] The directive's Fallback TTL in seconds, or nil if the field is not a number
+          attr_reader :fallback_ttl
+
           #
           # @param reason [String] The reason for goodbye
+          # @param fallback_to_fdv1 [Boolean] Whether the goodbye carries the FDv1 Fallback Directive
+          # @param fallback_ttl [Numeric, nil] The directive's Fallback TTL in seconds
           #
-          def initialize(reason:)
+          def initialize(reason:, fallback_to_fdv1: false, fallback_ttl: nil)
             @reason = reason
+            @fallback_to_fdv1 = fallback_to_fdv1
+            @fallback_ttl = fallback_ttl
           end
 
           #
@@ -199,7 +209,11 @@ module LaunchDarkly
 
             raise ArgumentError, "Missing required fields in Goodbye" if reason.nil?
 
-            new(reason: reason)
+            ttl = data[:protocolFallbackTTL]
+            fallback_to_fdv1 = !ttl.nil?
+            fallback_ttl = ttl.is_a?(Numeric) ? ttl : nil
+
+            new(reason: reason, fallback_to_fdv1: fallback_to_fdv1, fallback_ttl: fallback_ttl)
           end
         end
 

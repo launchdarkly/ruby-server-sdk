@@ -351,6 +351,37 @@ change_set_builder, envid)
             expect(update.change_set.changes.length).to eq(0)
           end
 
+          it "reports a goodbye with protocolFallbackTTL as a directive with its TTL" do
+            # A goodbye that carries a 60-second Fallback TTL.
+            event = MockSSEEvent.new(
+              LaunchDarkly::Interfaces::DataSystem::EventName::GOODBYE,
+              JSON.generate({ reason: "fdv1", protocolFallbackTTL: 60 })
+            )
+
+            # Process the goodbye.
+            update = synchronizer.send(:process_message, event, change_set_builder, envid)
+
+            # The update reports the directive and its TTL.
+            expect(update.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED)
+            expect(update.fallback_to_fdv1).to be true
+            expect(update.fallback_ttl).to eq(60)
+          end
+
+          it "reports a goodbye with a non-numeric protocolFallbackTTL as a directive with no TTL" do
+            # A goodbye whose Fallback TTL is not a number.
+            event = MockSSEEvent.new(
+              LaunchDarkly::Interfaces::DataSystem::EventName::GOODBYE,
+              JSON.generate({ reason: "fdv1", protocolFallbackTTL: "soon" })
+            )
+
+            # Process the goodbye.
+            update = synchronizer.send(:process_message, event, change_set_builder, envid)
+
+            # The update reports the directive without a TTL.
+            expect(update.fallback_to_fdv1).to be true
+            expect(update.fallback_ttl).to be_nil
+          end
+
           it "error event resets changeset builder" do
             server_intent = LaunchDarkly::Interfaces::DataSystem::ServerIntent.new(
               payload: LaunchDarkly::Interfaces::DataSystem::Payload.new(
@@ -448,11 +479,42 @@ change_set_builder, envid)
             expect(update.change_set).not_to be_nil
           end
 
+          it "reports a pending directive with its TTL on a goodbye without protocolFallbackTTL" do
+            # A goodbye without a directive of its own.
+            event = MockSSEEvent.new(
+              LaunchDarkly::Interfaces::DataSystem::EventName::GOODBYE,
+              JSON.generate({ reason: "shutdown" })
+            )
+
+            # Process the goodbye while a directive with a 120-second TTL is pending.
+            update = synchronizer.send(:process_message, event, change_set_builder, envid, fdv1_fallback_pending: true, fdv1_fallback_ttl: 120)
+
+            # The update reports the pending directive and its TTL.
+            expect(update.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED)
+            expect(update.fallback_to_fdv1).to be true
+            expect(update.fallback_ttl).to eq(120)
+          end
+
+          it "reports the TTL of a goodbye's own directive instead of a pending directive's TTL" do
+            # A goodbye that carries a 60-second Fallback TTL.
+            event = MockSSEEvent.new(
+              LaunchDarkly::Interfaces::DataSystem::EventName::GOODBYE,
+              JSON.generate({ reason: "fdv1", protocolFallbackTTL: 60 })
+            )
+
+            # Process the goodbye while a directive with a 120-second TTL is pending.
+            update = synchronizer.send(:process_message, event, change_set_builder, envid, fdv1_fallback_pending: true, fdv1_fallback_ttl: 120)
+
+            # The update reports the goodbye's TTL.
+            expect(update.fallback_to_fdv1).to be true
+            expect(update.fallback_ttl).to eq(60)
+          end
+
           it "does not stamp fallback_to_fdv1 on intermediate (non-payload-completing) events" do
-            # The directive is only meaningful once it can ride along on a Valid result that
-            # the consumer can act on. PUT_OBJECT, DELETE_OBJECT, GOODBYE, ERROR don't
+            # The directive is only meaningful once it can ride along on a result that
+            # the consumer can act on. PUT_OBJECT, DELETE_OBJECT, ERROR don't
             # produce Updates -- intermediate events return nil even when the directive is
-            # pending. The signal arrives with the next payload-completing event.
+            # pending. The signal arrives with the next payload-completing event or goodbye.
             put = LaunchDarkly::Impl::DataSystem::ProtocolV2::PutObject.new(
               version: 100,
               kind: LaunchDarkly::Interfaces::DataSystem::ObjectKind::FLAG,
@@ -572,6 +634,57 @@ change_set_builder, envid)
               expect(failed.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED)
               expect(failed.unexpected_failure).to be true
               expect(failed.fallback_to_fdv1).to be true
+            end
+          end
+
+          it "reports the Fallback TTL of a directive in the connection headers" do
+            updates = ListenerSpy.new
+
+            with_handlers(synchronizer, updates) do |handlers, _thread|
+              # The stream connects with the directive and a 120-second TTL, then delivers the server intent.
+              handlers[:on_connect].call({ LD_FD_FALLBACK_HEADER => "true", LD_FD_FALLBACK_TTL_HEADER => "120" })
+              handlers[:on_event].call(up_to_date)
+
+              # Wait for the update.
+              statuses = updates.wait_for_count(1)
+
+              # The update carries the directive and its TTL.
+              expect(statuses[0].fallback_to_fdv1).to be true
+              expect(statuses[0].fallback_ttl).to eq(120)
+            end
+          end
+
+          it "reports the Fallback TTL of a directive in an error response's headers" do
+            updates = ListenerSpy.new
+
+            with_handlers(synchronizer, updates) do |handlers, _thread|
+              # The stream connection gets a 503 that carries the directive with a 120-second TTL.
+              handlers[:on_error].call(SSE::Errors::HTTPStatusError.new(503, "Unavailable", { LD_FD_FALLBACK_HEADER => "true", LD_FD_FALLBACK_TTL_HEADER => "120" }))
+
+              # Wait for the update.
+              statuses = updates.wait_for_count(1)
+
+              # The update carries the directive and its TTL.
+              expect(statuses[0].fallback_to_fdv1).to be true
+              expect(statuses[0].fallback_ttl).to eq(120)
+            end
+          end
+
+          it "does not record a successful stream init for a goodbye directive" do
+            diagnostic_accumulator = double("DiagnosticAccumulator")
+            # The stream init must not be recorded.
+            expect(diagnostic_accumulator).not_to receive(:record_stream_init)
+            synchronizer.set_diagnostic_accumulator(diagnostic_accumulator)
+            updates = ListenerSpy.new
+
+            with_handlers(synchronizer, updates) do |handlers, _thread|
+              # The first event on the stream is a goodbye that carries the directive.
+              handlers[:on_event].call(
+                MockSSEEvent.new(LaunchDarkly::Interfaces::DataSystem::EventName::GOODBYE, JSON.generate({ reason: "fdv1", protocolFallbackTTL: 60 }))
+              )
+
+              # The goodbye was handled, and reported the directive.
+              expect(updates.statuses.map(&:fallback_to_fdv1)).to eq([true])
             end
           end
 

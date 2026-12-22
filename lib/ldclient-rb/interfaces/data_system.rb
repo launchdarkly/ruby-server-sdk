@@ -520,9 +520,11 @@ module LaunchDarkly
         # @return [LaunchDarkly::Interfaces::DataSource::ErrorInfo, nil] Error information
         attr_reader :error
 
-        # @return [Boolean] Whether the LaunchDarkly server has instructed the SDK to fall
-        #   back to the FDv1 protocol (signalled via the `X-LD-FD-Fallback` response header).
+        # @return [Boolean] Whether the LaunchDarkly server has instructed the SDK to fall back to the FDv1 protocol.
         attr_reader :fallback_to_fdv1
+
+        # @return [Numeric, nil] The Fallback TTL of the FDv1 fallback directive, in seconds, or nil if it carried none.
+        attr_reader :fallback_ttl
 
         # @return [String, nil] The environment ID
         attr_reader :environment_id
@@ -538,15 +540,17 @@ module LaunchDarkly
         # @param change_set [ChangeSet, nil] The change set
         # @param error [LaunchDarkly::Interfaces::DataSource::ErrorInfo, nil] Error information
         # @param fallback_to_fdv1 [Boolean] Whether to fall back to FDv1
+        # @param fallback_ttl [Numeric, nil] The Fallback TTL of the FDv1 fallback directive, in seconds
         # @param environment_id [String, nil] The environment ID
         # @param unexpected_failure [Boolean] Whether the update reports an unexpected failure
         # @param reset_threshold_met [Boolean] Whether the synchronizer has just met its retry reset threshold
         #
-        def initialize(state:, change_set: nil, error: nil, fallback_to_fdv1: false, environment_id: nil, unexpected_failure: false, reset_threshold_met: false)
+        def initialize(state:, change_set: nil, error: nil, fallback_to_fdv1: false, fallback_ttl: nil, environment_id: nil, unexpected_failure: false, reset_threshold_met: false)
           @state = state
           @change_set = change_set
           @error = error
           @fallback_to_fdv1 = fallback_to_fdv1
+          @fallback_ttl = fallback_ttl
           @environment_id = environment_id
           @unexpected_failure = unexpected_failure
           @reset_threshold_met = reset_threshold_met
@@ -557,9 +561,9 @@ module LaunchDarkly
       # FetchResult pairs the result of an {Initializer#fetch} call with the
       # server-directed FDv1 Fallback Directive signal.
       #
-      # When the LaunchDarkly server returns the `X-LD-FD-Fallback: true`
-      # response header on an initializer response, the SDK must apply any
-      # accompanying payload and then switch to the FDv1 Fallback Synchronizer.
+      # When the LaunchDarkly server sends the FDv1 Fallback Directive on an
+      # initializer response, the SDK must apply any accompanying payload and
+      # then switch to the FDv1 Fallback Synchronizer until the Fallback TTL ends.
       # Surfacing this signal alongside the {LaunchDarkly::Result} ensures
       # callers cannot silently drop it.
       #
@@ -570,13 +574,18 @@ module LaunchDarkly
         # @return [Boolean] Whether the server has instructed the SDK to fall back to the FDv1 protocol.
         attr_reader :fallback_to_fdv1
 
+        # @return [Numeric, nil] The Fallback TTL of the FDv1 fallback directive, in seconds, or nil if it carried none.
+        attr_reader :fallback_ttl
+
         #
         # @param result [LaunchDarkly::Result] A Result containing either a Basis or an error.
         # @param fallback_to_fdv1 [Boolean] Whether to fall back to FDv1.
+        # @param fallback_ttl [Numeric, nil] The Fallback TTL of the FDv1 fallback directive, in seconds.
         #
-        def initialize(result:, fallback_to_fdv1: false)
+        def initialize(result:, fallback_to_fdv1: false, fallback_ttl: nil)
           @result = result
           @fallback_to_fdv1 = fallback_to_fdv1
+          @fallback_ttl = fallback_ttl
         end
 
         # @return [Boolean] true when the underlying Result was successful.

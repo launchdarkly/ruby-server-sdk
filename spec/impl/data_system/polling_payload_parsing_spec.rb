@@ -164,6 +164,27 @@ module LaunchDarkly
           expect(result.success?).to eq(false)
         end
 
+        it "returns a goodbye that comes before the payload is transferred" do
+          # A server intent, then a goodbye that carries a 60-second Fallback TTL.
+          payload_str = '{"events":[ {"event":"server-intent","data":{"payloads":[ {"id":"5A46PZ79FQ9D08YYKT79DECDNV","target":461,"intentCode":"xfer-full","reason":"payload-missing"}]}},{"event":"goodbye","data":{"reason":"fdv1","protocolFallbackTTL":60}}]}' # rubocop:disable Layout/LineLength
+          result = LaunchDarkly::Impl::DataSystem.polling_payload_to_changeset(JSON.parse(payload_str, symbolize_names: true))
+
+          # The result is the goodbye, with its directive and TTL.
+          expect(result.success?).to eq(true)
+          expect(result.value).to be_a(LaunchDarkly::Impl::DataSystem::ProtocolV2::Goodbye)
+          expect(result.value.fallback_to_fdv1).to eq(true)
+          expect(result.value.fallback_ttl).to eq(60)
+        end
+
+        it "fails if goodbye data is not an object" do
+          # A goodbye whose data is a string.
+          payload_str = '{"events":[ {"event":"goodbye","data":"fdv1"}]}'
+          result = LaunchDarkly::Impl::DataSystem.polling_payload_to_changeset(JSON.parse(payload_str, symbolize_names: true))
+
+          # Parsing fails.
+          expect(result.success?).to eq(false)
+        end
+
         it "fails if starts with transferred" do
           payload_str = '{"events":[ {"event":"payload-transferred","data":{"state":"(p:5A46PZ79FQ9D08YYKT79DECDNV:461)","id":"5A46PZ79FQ9D08YYKT79DECDNV","version":461}},{"event":"server-intent","data":{"payloads":[ {"id":"5A46PZ79FQ9D08YYKT79DECDNV","target":461,"intentCode":"xfer-full","reason":"payload-missing"}]}},{"event": "put-object","data": {"key":"sampleflag","kind":"flag","version":461,"object":{"key":"sampleflag","on":false,"prerequisites":[],"targets":[],"contextTargets":[],"rules":[],"fallthrough":{"variation":0},"offVariation":1,"variations":[true,false],"clientSideAvailability":{"usingMobileKey":false,"usingEnvironmentId":false},"clientSide":false,"salt":"9945e63a79a44787805b79728fee1926","trackEvents":false,"trackEventsFallthrough":false,"debugEventsUntilDate":null,"version":112,"deleted":false}}}]}' # rubocop:disable Layout/LineLength
           result = LaunchDarkly::Impl::DataSystem.polling_payload_to_changeset(JSON.parse(payload_str, symbolize_names: true))
