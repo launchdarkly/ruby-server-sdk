@@ -2,6 +2,21 @@
 
 All notable changes to the LaunchDarkly Ruby SDK will be documented in this file. This project adheres to [Semantic Versioning](http://semver.org).
 
+## [8.22.0](https://github.com/launchdarkly/ruby-server-sdk/compare/8.21.0...8.22.0) (2026-12-22)
+
+
+### Features
+
+* End a fallback to FDv1 after a Fallback TTL and return to the FDv2 synchronizers ([41484f6](https://github.com/launchdarkly/ruby-server-sdk/commit/41484f6bc85b3301e9a5271b93f9bc43d336fe1b))
+* Keep retrying at startup instead of failing fast when every FDv2 synchronizer fails with an unexpected error ([41484f6](https://github.com/launchdarkly/ruby-server-sdk/commit/41484f6bc85b3301e9a5271b93f9bc43d336fe1b))
+* Park FDv2 synchronizers after unexpected failures instead of removing them ([41484f6](https://github.com/launchdarkly/ruby-server-sdk/commit/41484f6bc85b3301e9a5271b93f9bc43d336fe1b))
+* Use the server's FDv1 Fallback TTL ([#563](https://github.com/launchdarkly/ruby-server-sdk/issues/563)) ([64a2d7f](https://github.com/launchdarkly/ruby-server-sdk/commit/64a2d7f024d9a819154cfdae212440eacc8d08eb))
+
+
+### Bug Fixes
+
+* Don't engage the FDv1 fallback when no FDv2 synchronizer is configured ([#561](https://github.com/launchdarkly/ruby-server-sdk/issues/561)) ([4bf7e6c](https://github.com/launchdarkly/ruby-server-sdk/commit/4bf7e6ca5442dfa662d700900c46290d1cb6f54d))
+
 ## [8.21.0](https://github.com/launchdarkly/ruby-server-sdk/compare/8.20.2...8.21.0) (2026-12-21)
 
 
