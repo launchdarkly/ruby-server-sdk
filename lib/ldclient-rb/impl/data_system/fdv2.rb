@@ -64,7 +64,10 @@ module LaunchDarkly
         # @param config [LaunchDarkly::Config] Configuration for initializers and synchronizers
         # @param data_system_config [LaunchDarkly::DataSystemConfig] FDv2 data system configuration
         # @param clock [#call] returns seconds on a monotonic clock; injectable for tests
-        def initialize(sdk_key, config, data_system_config, clock: MONOTONIC_CLOCK)
+        # @param seed [LaunchDarkly::Impl::DataStore::Store::ForkSnapshot, nil] Data and selector from the data system
+        #   of a parent process, from {#fork_snapshot}. When present, the store starts with this data, the
+        #   initializers do not run, and the synchronizers resume from its selector.
+        def initialize(sdk_key, config, data_system_config, clock: MONOTONIC_CLOCK, seed: nil)
           @sdk_key = sdk_key
           @config = config
           @data_system_config = data_system_config
@@ -78,6 +81,9 @@ module LaunchDarkly
           @synchronizer_builders = data_system_config.synchronizers || []
           @fdv1_fallback_synchronizer_builder = data_system_config.fdv1_fallback_synchronizer
           @disabled = @config.offline?
+          # True while LaunchDarkly directs this data system to use FDv1, until the Fallback TTL ends. Then the data
+          # system gives no snapshot to a child process, and the child starts as a new data system does.
+          @fdv1_directed = false
 
           # Diagnostic accumulator provided by client for streaming metrics
           @diagnostic_accumulator = nil
@@ -128,6 +134,15 @@ module LaunchDarkly
           @environment_id = nil
           @environment_id_lock = Mutex.new
 
+          # The seed goes in after the persistent store, so that the memory store becomes the active store. A seeded
+          # data system skips the initializers. Without a synchronizer, nothing would update the inherited data, so
+          # the data system ignores the seed and runs the initializers.
+          @seeded = !seed.nil? && !@disabled && !@synchronizer_builders.empty? && @store.seed(seed)
+          if @seeded
+            @logger.info { "[LDClient] Using the flag data inherited from the parent process" }
+            record_environment_id(seed.environment_id)
+          end
+
           # Threading
           @stop_event = Concurrent::Event.new
           @ready_event = Concurrent::Event.new
@@ -177,6 +192,14 @@ module LaunchDarkly
           # its overrides in place before the client begins evaluating.
           start_override_source if @override_source
 
+          # Seeded data has a selector, so the client can evaluate with it at once. Seeded data is equivalent to
+          # data from a successful initializer. The status is VALID before the main thread starts, so status
+          # listeners do not see INITIALIZING after the client is initialized.
+          if @seeded
+            @data_source_status_provider.update_status(LaunchDarkly::Interfaces::DataSource::Status::VALID, nil)
+            @ready_event.set
+          end
+
           # Start the main coordination thread
           main_thread = Thread.new { run_main_loop }
           main_thread.name = "FDv2-main"
@@ -220,6 +243,37 @@ module LaunchDarkly
 
           # Shutdown the shared executor
           @shared_executor.shutdown
+        end
+
+        #
+        # Returns a copy of the data and the selector, for the data system of a forked child process.
+        #
+        # Call this method only in a forked child, before {#stop} and before any other thread uses this data system.
+        # See {LaunchDarkly::Impl::DataStore::Store#fork_snapshot}.
+        #
+        # The data system gives no snapshot while LaunchDarkly directs it to use FDv1, until the Fallback TTL ends. A
+        # seeded child skips the initializers and opens the FDv2 synchronizers, which the directive told this process
+        # to stop using.
+        #
+        # The data system also gives no snapshot after {#stop}. The data of a stopped data system gets no more
+        # updates, so it can be very old when the process forks.
+        #
+        # @return [LaunchDarkly::Impl::DataStore::Store::ForkSnapshot, nil]
+        #
+        def fork_snapshot
+          if @stop_event.set?
+            @logger.info { "[LDClient] The client was closed before the process forked, so the inherited flag data is not used" }
+            return nil
+          end
+
+          if @fdv1_directed
+            @logger.info { "[LDClient] The parent process uses FDv1, so the inherited flag data is not used" }
+            return nil
+          end
+
+          snapshot = @store.fork_snapshot
+          snapshot.environment_id = @environment_id_lock.synchronize { @environment_id } if snapshot
+          snapshot
         end
 
         # (see DataSystem#set_diagnostic_accumulator)
@@ -329,7 +383,9 @@ module LaunchDarkly
               nil
             )
 
-            fallback_ttl = run_initializers
+            # Seeded data already has a selector, so the initializers do not run. The status is already VALID. See
+            # #start.
+            fallback_ttl = @seeded ? nil : run_initializers
             run_synchronizers(fallback_ttl)
           rescue => e
             @logger.error { "[LDClient] Error in FDv2 main loop: #{e.message}" }
@@ -361,6 +417,10 @@ module LaunchDarkly
 
               fetch_result = initializer.fetch(@store)
               fallback = fetch_result.fallback_to_fdv1
+              # Record the directive before the store takes the payload. A process that forks after the store
+              # changes must not seed a child that opens FDv2 sources.
+              # With no synchronizers, the data system does not fall back, so the directive has no effect.
+              @fdv1_directed = true if fallback && !@synchronizer_builders.empty?
               basis_result = fetch_result.result
 
               if basis_result.success?
@@ -476,7 +536,7 @@ module LaunchDarkly
                 @data_source_status_provider.update_status(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED, nil)
                 break if @stop_event.wait([delay, 0].max)
 
-                @logger.info { "[LDClient] Fallback TTL elapsed, restarting FDv2 data sources" } if synchronizers.maybe_end_fdv1_fallback
+                @logger.info { "[LDClient] Fallback TTL elapsed, restarting FDv2 data sources" } if end_fdv1_fallback?(synchronizers)
                 # Select the most-preferred eligible synchronizer.
                 synchronizers.reset
                 synchronizers.next
@@ -580,7 +640,7 @@ module LaunchDarkly
                 break if update == "quit"
 
                 if update == "check"
-                  return SyncResult::FDV1_FALLBACK_ENDED if synchronizers.maybe_end_fdv1_fallback
+                  return SyncResult::FDV1_FALLBACK_ENDED if end_fdv1_fallback?(synchronizers)
 
                   # Check condition periodically. One atomic read pairs the status with
                   # its monotonic time-in-state, so a verdict can never pair a stale
@@ -601,6 +661,10 @@ module LaunchDarkly
               # A VALID reset with no change set carries no data, so it changes neither the status nor readiness.
               valid = update.state == LaunchDarkly::Interfaces::DataSource::Status::VALID
               next if update.reset_threshold_met && valid && update.change_set.nil? && !update.fallback_to_fdv1
+
+              # Record the directive before the store takes the payload. A process that forks after the store
+              # changes must not seed a child that opens FDv2 sources.
+              @fdv1_directed = true if update.fallback_to_fdv1
 
               # Handle the update
               if update.change_set.nil? || @store.apply(update.change_set, true)
@@ -702,6 +766,20 @@ module LaunchDarkly
           delay = synchronizers.park_current
           detail = error&.message || "unknown error"
           @logger.warn { "[LDClient] Synchronizer #{name} is backing off for #{delay.round}s after an unexpected error (#{detail}); it will be retried" }
+        end
+
+        #
+        # Ends the FDv1 fallback when its Fallback TTL has passed. After that, the data system uses FDv2 again, so a
+        # child process can keep its data.
+        #
+        # @param synchronizers [SynchronizerList]
+        # @return [Boolean] true if the fallback ended
+        #
+        private def end_fdv1_fallback?(synchronizers)
+          return false unless synchronizers.maybe_end_fdv1_fallback
+
+          @fdv1_directed = false
+          true
         end
 
         #

@@ -98,8 +98,19 @@ module LaunchDarkly
     #
     # As a result, the SDK will not function correctly in the child process until it is re-initialized.
     #
-    # This method is effectively equivalent to instantiating a new client. Future iterations of the SDK will provide
-    # increasingly efficient re-initializing improvements.
+    # With the FDv2 data system, the new data system starts with the flag data and the selector that the child
+    # inherits from the parent process. The client can evaluate flags with this data at once, so this method does not
+    # wait for a connection. The initializers do not run, and the synchronizers ask LaunchDarkly only for the changes
+    # since the inherited selector. Thus each child process does not download the full data again. Overrides are
+    # always loaded again.
+    #
+    # The child does not use the inherited data if it has no selector, if a thread was changing it when the process
+    # forked, if a write to the persistent store failed, if no synchronizer is configured, if the parent closed the
+    # client before the fork, or if LaunchDarkly directs the parent to use FDv1 and the Fallback TTL has not ended. In
+    # these cases, the client starts as a new client does, and this method waits up to wait_for_sec for
+    # initialization.
+    #
+    # With the FDv1 data system, this method is effectively equivalent to instantiating a new client.
     #
     # Note that any configuration provided to the SDK will need to survive the forking process independently. For this
     # reason, it is recommended that any listener or hook integrations be added postfork unless you are certain it can
@@ -112,6 +123,14 @@ module LaunchDarkly
     # @param wait_for_sec [Float] maximum time (in seconds) to wait for initialization
     #
     def postfork(wait_for_sec = 5)
+      # Do not stop the inherited data system. Its threads do not exist in this process.
+      seed = nil
+      begin
+        seed = @data_system.fork_snapshot if @data_system.is_a?(Impl::DataSystem::FDv2)
+      rescue => e
+        @config.logger.error { "[LDClient] Couldn't copy the flag data inherited from the parent process: #{e.message}" }
+      end
+
       @data_system = nil
       @event_processor = nil
       @big_segment_store_manager = nil
@@ -120,7 +139,7 @@ module LaunchDarkly
       @owner_pid = Process.pid
       @fork_warned_pid.set(nil)
 
-      start_up(wait_for_sec)
+      start_up(wait_for_sec, seed: seed)
     end
 
     FORK_WARNING_MESSAGE = "[LDClient] This process was forked after the LDClient was created. Background threads do not " +
@@ -162,7 +181,11 @@ module LaunchDarkly
       true
     end
 
-    private def start_up(wait_for_sec)
+    #
+    # @param wait_for_sec [Float] maximum time (in seconds) to wait for initialization
+    # @param seed [Impl::DataStore::Store::ForkSnapshot, nil] inherited FDv2 data from {#postfork}, or nil
+    #
+    private def start_up(wait_for_sec, seed: nil)
       environment_metadata = get_environment_metadata
       plugin_hooks = get_plugin_hooks(environment_metadata)
 
@@ -176,7 +199,7 @@ module LaunchDarkly
         @data_system = Impl::DataSystem::FDv1.new(@sdk_key, @config)
       else
         # Use FDv2 with the provided configuration
-        @data_system = Impl::DataSystem::FDv2.new(@sdk_key, @config, data_system_config)
+        @data_system = Impl::DataSystem::FDv2.new(@sdk_key, @config, data_system_config, seed: seed)
       end
 
       # Components not managed by data system

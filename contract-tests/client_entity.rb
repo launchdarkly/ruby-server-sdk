@@ -272,6 +272,17 @@ class ClientEntity
     @listeners.unregister(params[:listenerId])
   end
 
+  #
+  # Re-initializes the client in a forked child process. Call this method only in the child that
+  # ForkedClient makes. The listeners of the parent process are on the flag tracker of the
+  # inherited data system, which no longer runs. New listeners go on the flag tracker of the new
+  # data system.
+  #
+  def postfork
+    @client.postfork
+    @listeners = ListenerRegistry.new(@client.flag_tracker)
+  end
+
   def close
     @listeners.close_all
     @client.close

@@ -1370,6 +1370,143 @@ module LaunchDarkly
             expect(persistent_store.get(FEATURES, flag_key)[:version]).to eq(2)
           end
         end
+
+        describe "#seed" do
+          let(:selector) { LaunchDarkly::Interfaces::DataSystem::Selector.new(state: "p:parent:2", version: 2) }
+          let(:segment_flag_data) do
+            {
+              key: "segment_flag", version: 1, on: true, variations: [true, false], fallthrough: { variation: 1 },
+              rules: [{ id: "r", variation: 0, clauses: [{ attribute: "", op: "segmentMatch", values: ["seg"] }] }]
+            }
+          end
+          let(:segment) { { key: "seg", version: 1, included: ["a"] } }
+
+          def change_set(intent)
+            builder = LaunchDarkly::Interfaces::DataSystem::ChangeSetBuilder.new
+            builder.start(intent)
+            yield builder
+            builder.finish(selector)
+          end
+
+          def full_transfer
+            change_set(LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_FULL) do |builder|
+              builder.add_put(LaunchDarkly::Interfaces::DataSystem::ObjectKind::FLAG, flag_key, 1, flag_data)
+              builder.add_put(LaunchDarkly::Interfaces::DataSystem::ObjectKind::FLAG, :segment_flag, 1, segment_flag_data)
+              builder.add_put(LaunchDarkly::Interfaces::DataSystem::ObjectKind::SEGMENT, :seg, 1, segment)
+              builder.add_put(LaunchDarkly::Interfaces::DataSystem::ObjectKind::SEGMENT, :old_seg, 1, { key: "old_seg", version: 1 })
+            end
+          end
+
+          def new_store
+            Store.new(flag_change_broadcaster, change_set_broadcaster, logger)
+          end
+
+          it "accepts a snapshot that holds deleted flags and segments" do
+            subject.apply(full_transfer, false)
+            delta = change_set(LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_CHANGES) do |builder|
+              builder.add_delete(LaunchDarkly::Interfaces::DataSystem::ObjectKind::FLAG, flag_key, 2)
+              builder.add_delete(LaunchDarkly::Interfaces::DataSystem::ObjectKind::SEGMENT, :old_seg, 2)
+            end
+            subject.apply(delta, false)
+
+            child = new_store
+            expect(child.seed(subject.fork_snapshot)).to be true
+            expect(child.get(FEATURES, flag_key.to_s)).to be_nil
+            expect(child.get(FEATURES, "segment_flag")).not_to be_nil
+            expect(child.selector).to eq(selector)
+          end
+
+          it "sends a change event for a flag when a segment it uses changes after the seed" do
+            subject.apply(full_transfer, false)
+            child = new_store
+            child.seed(subject.fork_snapshot)
+            listener = CollectingFlagChangeListener.new
+            flag_change_broadcaster.add_listener(listener)
+
+            delta = change_set(LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_CHANGES) do |builder|
+              builder.add_put(LaunchDarkly::Interfaces::DataSystem::ObjectKind::SEGMENT, :seg, 2, segment.merge(version: 2, included: ["b"]))
+            end
+            child.apply(delta, false)
+
+            expect(listener.collect).to eq(["segment_flag"])
+          end
+
+          it "does not change the store when the dependency graph cannot be built" do
+            subject.apply(full_transfer, false)
+            snapshot = subject.fork_snapshot
+            allow(LaunchDarkly::Impl::DependencyTracker).to receive(:compute_dependencies_from).and_raise(StandardError, "boom")
+
+            child = new_store
+            expect(child.seed(snapshot)).to be false
+            expect(child.initialized?).to be false
+            expect(child.selector.defined?).to be false
+          end
+
+          it "takes the persist value of the snapshot, so a commit writes the seeded data" do
+            subject.apply(full_transfer, true)
+            persistent_store = StubPersistentStore.new
+            child = new_store
+            child.with_persistence(persistent_store, true, nil)
+            expect(child.seed(subject.fork_snapshot)).to be true
+            expect(persistent_store.init_called_count).to eq(0)
+
+            expect(child.commit).to be_nil
+            expect(persistent_store.init_called_count).to eq(1)
+          end
+
+          context "with a writable persistent store" do
+            let(:persistent_store) { StubPersistentStore.new }
+
+            before do
+              subject.with_persistence(persistent_store, true, nil)
+            end
+
+            it "gives no snapshot after a full write to the persistent store fails" do
+              allow(persistent_store).to receive(:init).and_raise(StandardError, "store is down")
+              subject.apply(full_transfer, true)
+
+              expect(subject.selector).to eq(selector)
+              expect(subject.fork_snapshot).to be_nil
+            end
+
+            it "gives no snapshot after a write of a change to the persistent store fails" do
+              subject.apply(full_transfer, true)
+              allow(persistent_store).to receive(:upsert).and_raise(StandardError, "store is down")
+              delta = change_set(LaunchDarkly::Interfaces::DataSystem::IntentCode::TRANSFER_CHANGES) do |builder|
+                builder.add_put(LaunchDarkly::Interfaces::DataSystem::ObjectKind::FLAG, flag_key, 2, flag_data.merge(version: 2))
+              end
+              subject.apply(delta, true)
+
+              expect(subject.fork_snapshot).to be_nil
+            end
+
+            it "gives a snapshot again after a commit writes all of the data" do
+              allow(persistent_store).to receive(:init).and_raise(StandardError, "store is down")
+              subject.apply(full_transfer, true)
+              allow(persistent_store).to receive(:init).and_call_original
+
+              expect(subject.commit).to be_nil
+              expect(subject.fork_snapshot).not_to be_nil
+            end
+
+            it "gives no snapshot after a commit fails to write all of the data" do
+              subject.apply(full_transfer, true)
+              allow(persistent_store).to receive(:init).and_raise(StandardError, "store is down")
+
+              expect(subject.commit).to be_a(StandardError)
+              expect(subject.fork_snapshot).to be_nil
+            end
+
+            it "gives a snapshot again after a full transfer writes all of the data" do
+              allow(persistent_store).to receive(:init).and_raise(StandardError, "store is down")
+              subject.apply(full_transfer, true)
+              allow(persistent_store).to receive(:init).and_call_original
+
+              expect(subject.apply(full_transfer, true)).to be true
+              expect(subject.fork_snapshot).not_to be_nil
+            end
+          end
+        end
       end
     end
   end
