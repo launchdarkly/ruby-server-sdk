@@ -709,7 +709,7 @@ module LaunchDarkly
         # @return [Numeric] the server's Fallback TTL if it is in (0, 1 hour], or else the jittered default, in seconds
         #
         def fdv1_fallback_ttl(server_ttl)
-          return server_ttl if server_ttl && server_ttl.positive? && server_ttl <= FDV1_FALLBACK_TTL
+          return server_ttl if server_ttl.is_a?(Numeric) && server_ttl.positive? && server_ttl <= FDV1_FALLBACK_TTL
 
           RetryState.jittered(FDV1_FALLBACK_TTL)
         end
