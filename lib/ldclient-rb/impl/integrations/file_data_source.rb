@@ -231,6 +231,7 @@ module LaunchDarkly
                       break
                     end
                   end
+                  last_times = new_times
                   reloader.call if changed
                 rescue => exn
                   Impl::Util.log_exception(logger, "Unexpected exception in FileDataSourcePoller", exn)

@@ -328,6 +328,32 @@ EOF
         test_auto_reload({ auto_update: true, force_polling: true, poll_interval: 0.1 })
       end
 
+      it "does not repeatedly reload a modified file in polling mode" do
+        file = make_temp_file(flag_only_json)
+        options = { paths: [ file.path ], auto_update: true, force_polling: true, poll_interval: 0.1 }
+        sink = @config.data_source_update_sink
+        init_count = Concurrent::AtomicFixnum.new(0)
+        allow(sink).to receive(:init).and_wrap_original do |original, data|
+          init_count.increment
+          original.call(data)
+        end
+
+        with_data_source(options) do |ds|
+          event = ds.start
+          expect(event.set?).to eq(true)
+          expect(init_count.value).to eq(1)
+
+          sleep(1)
+          IO.write(file, all_properties_json)
+
+          ok = wait_for_condition(10) { @store.all(LaunchDarkly::Impl::DataStore::SEGMENTS).keys == all_segment_keys }
+          expect(ok).to eq(true), "Waited 10s after modifying file and it did not reload"
+
+          sleep(0.5)
+          expect(init_count.value).to eq(2)
+        end
+      end
+
       def test_reload_of_change_during_first_load(options)
         file = make_temp_file(flag_only_json)
         options[:paths] = [ file.path ]
