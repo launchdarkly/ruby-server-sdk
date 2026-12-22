@@ -162,6 +162,32 @@ module LaunchDarkly
         end
       end
 
+      context "context does not have the rollout context kind" do
+        single = LaunchDarkly::LDContext.create({ key: "userkey", kind: "user" })
+        multi = LaunchDarkly::LDContext.create_multi([single, LaunchDarkly::LDContext.create({ key: "otherkey", kind: "other" })])
+
+        [["single-kind", single], ["multi-kind", multi]].each do |desc, context|
+          [["a rollout", {}], ["an experiment", { kind: 'experiment', seed: 61 }]].each do |kind_desc, extra|
+            it "skips zero-weight variations for a #{desc} context in #{kind_desc}" do
+              vr = Model::VariationOrRollout.new(nil,
+                                                 {
+                                                   contextKind: 'org',
+                                                   variations: [
+                                                     { variation: 0, weight: 0 },
+                                                     { variation: 2, weight: 0 },
+                                                     { variation: 1, weight: 100000 },
+                                                   ],
+                                                 }.merge(extra))
+              flag = Flags.from_hash({ key: "flagkey", salt: "salt" })
+
+              result_variation, in_experiment = subject.variation_index_for_context(flag, vr, context)
+              expect(result_variation).to be 1
+              expect(in_experiment).to be(false)
+            end
+          end
+        end
+      end
+
       context "rollout is an experiment" do
         it "returns whether context is in the experiment or not" do
           context1 = LaunchDarkly::LDContext.create({ key: "userKeyA", kind: "user" })

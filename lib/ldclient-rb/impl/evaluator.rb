@@ -509,8 +509,9 @@ module LaunchDarkly
           return false
         end
 
+        # The bucket is nil if the context does not have the rule's context kind. Use a bucket of 0.
         weight = rule.weight.to_f / 100000.0
-        bucket.nil? || bucket < weight
+        (bucket || 0.0) < weight
       end
 
       # Returns the detail with its reason marked as override-affected when the evaluation read a
