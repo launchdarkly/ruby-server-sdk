@@ -115,10 +115,11 @@ module LaunchDarkly
           end
         end
 
-        def build_config(initializer, synchronizer, data_store: nil)
+        def build_config(initializer, synchronizer, data_store: nil, fdv1_synchronizer: nil)
           builder = LaunchDarkly::DataSystem::ConfigBuilder.new
             .initializers([initializer])
           builder = builder.synchronizers([synchronizer]) if synchronizer
+          builder = builder.fdv1_compatible_synchronizer(fdv1_synchronizer) if fdv1_synchronizer
           builder = builder.data_store(data_store, :read_write) if data_store
           builder.build
         end
@@ -218,7 +219,28 @@ module LaunchDarkly
             begin
               expect(parent.fork_snapshot).to be_nil
               # The FDv2 synchronizer starts when the Fallback TTL ends.
-              expect(synchronizer.selectors.pop(timeout: 2)).to eq(parent_selector)
+              expect(TestQueues.pop_within(synchronizer.selectors, 2)).to eq(parent_selector)
+              snapshot = parent.fork_snapshot
+              expect(snapshot).not_to be_nil
+              expect(snapshot.selector).to eq(parent_selector)
+            ensure
+              parent.stop
+            end
+          end
+
+          it "returns the data again after the Fallback TTL ends while the FDv1 synchronizer runs" do
+            stub_const("LaunchDarkly::Impl::DataSystem::FDv2::FDV1_FALLBACK_TTL", 0.2)
+            # The FDv1 synchronizer checks the Fallback TTL at this interval.
+            stub_const("LaunchDarkly::Impl::DataSystem::FDv2::CONDITION_CHECK_INTERVAL", 0.05)
+            initializer = FDv1DirectiveInitializer.new(flags: { flag: flag }, selector: parent_selector)
+            synchronizer = SelectorRecordingSynchronizer.new
+            fdv1_synchronizer = SelectorRecordingSynchronizer.new
+            parent = start_parent(build_config(initializer, synchronizer, fdv1_synchronizer: fdv1_synchronizer))
+            begin
+              expect(TestQueues.pop_within(fdv1_synchronizer.selectors, 2)).to eq(parent_selector)
+              expect(parent.fork_snapshot).to be_nil
+              # The FDv2 synchronizer starts when the Fallback TTL ends.
+              expect(TestQueues.pop_within(synchronizer.selectors, 2)).to eq(parent_selector)
               snapshot = parent.fork_snapshot
               expect(snapshot).not_to be_nil
               expect(snapshot.selector).to eq(parent_selector)
