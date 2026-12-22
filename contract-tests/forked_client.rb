@@ -27,7 +27,6 @@ class ForkedClient
     @response_reader, response_writer = IO.pipe
 
     @pid = Process.fork do
-      close_inherited_io(keep: [command_reader, response_writer])
       run_child(command_reader, response_writer, run_command)
     end
 
@@ -139,6 +138,7 @@ class ForkedClient
   private def run_child(commands, responses, run_command)
     entity = @entity
     begin
+      close_inherited_io(keep: [commands, responses])
       entity.postfork
     rescue => e
       responses.puts({ ok: false, error: "#{e.class}: #{e.message}" }.to_json)
