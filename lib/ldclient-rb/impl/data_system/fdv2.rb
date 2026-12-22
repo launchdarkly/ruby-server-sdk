@@ -251,8 +251,9 @@ module LaunchDarkly
         # Call this method only in a forked child, before {#stop} and before any other thread uses this data system.
         # See {LaunchDarkly::Impl::DataStore::Store#fork_snapshot}.
         #
-        # The data system gives no snapshot after LaunchDarkly told it to use FDv1. A seeded child skips the
-        # initializers and opens the FDv2 synchronizers, which the directive told this process to stop using.
+        # The data system gives no snapshot while LaunchDarkly directs it to use FDv1, until the Fallback TTL ends. A
+        # seeded child skips the initializers and opens the FDv2 synchronizers, which the directive told this process
+        # to stop using.
         #
         # The data system also gives no snapshot after {#stop}. The data of a stopped data system gets no more
         # updates, so it can be very old when the process forks.
