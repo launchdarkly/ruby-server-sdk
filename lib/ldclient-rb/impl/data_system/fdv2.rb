@@ -419,7 +419,8 @@ module LaunchDarkly
               fallback = fetch_result.fallback_to_fdv1
               # Record the directive before the store takes the payload. A process that forks after the store
               # changes must not seed a child that opens FDv2 sources.
-              @fdv1_directed = true if fallback
+              # With no synchronizers, the data system does not fall back, so the directive has no effect.
+              @fdv1_directed = true if fallback && !@synchronizer_builders.empty?
               basis_result = fetch_result.result
 
               if basis_result.success?
