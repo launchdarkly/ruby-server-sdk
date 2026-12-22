@@ -38,6 +38,34 @@ module LaunchDarkly
       MONOTONIC_CLOCK = -> { Impl::Util.monotonic_seconds }
       private_constant :MONOTONIC_CLOCK
 
+      # An upper bound on the backoff exponent, so that a long outage does not compute ever larger integers.
+      MAX_BACKOFF_EXPONENT = 30
+      private_constant :MAX_BACKOFF_EXPONENT
+
+      #
+      # @param delay [Numeric] seconds
+      # @param random [#rand] returns a Float in [0, 1)
+      # @return [Float] the delay less a random jitter of up to half of it
+      #
+      def self.jittered(delay, random: Random)
+        delay - random.rand * delay / 2
+      end
+
+      #
+      # Returns the wait before a retry: the minimum delay doubled for each attempt after the first, no greater than the maximum delay,
+      # less a random jitter of up to half of it.
+      #
+      # @param min_delay [Numeric] seconds
+      # @param max_delay [Numeric] seconds
+      # @param attempts [Integer] the number of attempts so far, including the one that failed
+      # @param random [#rand] returns a Float in [0, 1)
+      # @return [Float] seconds
+      #
+      def self.backoff_delay(min_delay, max_delay, attempts, random: Random)
+        exponent = (attempts - 1).clamp(0, MAX_BACKOFF_EXPONENT)
+        jittered([min_delay * (2**exponent), max_delay].min, random: random)
+      end
+
       #
       # Builds the retry state for a streaming data source.
       #
@@ -151,9 +179,8 @@ module LaunchDarkly
           @attempts += 1
         end
 
-        delay = [@min_delay * (2**(@attempts - 1)), @max_delay].min
-        jitter = @random.rand * delay / 2
-        @next_delay = [delay - jitter, @operating_cadence].max
+        delay = RetryState.backoff_delay(@min_delay, @max_delay, @attempts, random: @random)
+        @next_delay = [delay, @operating_cadence].max
       end
 
       #

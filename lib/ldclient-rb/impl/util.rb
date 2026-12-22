@@ -193,7 +193,7 @@ module LaunchDarkly
 
       def self.http_error_message(status, context, recoverable_message)
         desc = (status == 401 || status == 403) ? " (invalid SDK key)" : ""
-        message = http_error_recoverable?(status) ? recoverable_message : "giving up permanently"
+        message = http_error_recoverable?(status) ? recoverable_message : "will retry after a delay"
         "HTTP error #{status}#{desc} for #{context} - #{message}"
       end
 

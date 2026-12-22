@@ -195,15 +195,33 @@ module LaunchDarkly
             initializer = FDv1DirectiveInitializer.new(flags: { flag: flag }, selector: parent_selector)
             parent = start_parent(build_config(initializer, SelectorRecordingSynchronizer.new))
             begin
-              # With no FDv1 synchronizer, the data system goes off and keeps the data and the selector. The ready
-              # event fires when the store takes the initializer data. The main loop goes off after that, so wait.
+              # With no FDv1 synchronizer, the data system is interrupted until the Fallback TTL ends, and keeps the
+              # data and the selector. The ready event fires when the store takes the initializer data. The main loop
+              # reports the interruption after that, so wait.
               deadline = Time.now + 2
-              until parent.data_source_status_provider.status.state == Interfaces::DataSource::Status::OFF || Time.now > deadline
+              until parent.data_source_status_provider.status.state == Interfaces::DataSource::Status::INTERRUPTED || Time.now > deadline
                 sleep 0.01
               end
-              expect(parent.data_source_status_provider.status.state).to eq(Interfaces::DataSource::Status::OFF)
+              expect(parent.data_source_status_provider.status.state).to eq(Interfaces::DataSource::Status::INTERRUPTED)
               expect(parent.instance_variable_get(:@store).selector).to eq(parent_selector)
               expect(parent.fork_snapshot).to be_nil
+            ensure
+              parent.stop
+            end
+          end
+
+          it "returns the data again after the Fallback TTL of the directive to use FDv1 ends" do
+            stub_const("LaunchDarkly::Impl::DataSystem::FDv2::FDV1_FALLBACK_TTL", 0.2)
+            initializer = FDv1DirectiveInitializer.new(flags: { flag: flag }, selector: parent_selector)
+            synchronizer = SelectorRecordingSynchronizer.new
+            parent = start_parent(build_config(initializer, synchronizer))
+            begin
+              expect(parent.fork_snapshot).to be_nil
+              # The FDv2 synchronizer starts when the Fallback TTL ends.
+              expect(synchronizer.selectors.pop(timeout: 2)).to eq(parent_selector)
+              snapshot = parent.fork_snapshot
+              expect(snapshot).not_to be_nil
+              expect(snapshot.selector).to eq(parent_selector)
             ensure
               parent.stop
             end
@@ -214,12 +232,12 @@ module LaunchDarkly
             synchronizer = OneUpdateSynchronizer.new(Interfaces::DataSystem::Selector.new(state: "p:parent:8", version: 8), fallback_to_fdv1: true)
             parent = start_parent(build_config(initializer, synchronizer))
             begin
-              # With no FDv1 synchronizer, the data system goes off after the directive.
+              # With no FDv1 synchronizer, the data system is interrupted after the directive.
               deadline = Time.now + 2
-              until parent.data_source_status_provider.status.state == Interfaces::DataSource::Status::OFF || Time.now > deadline
+              until parent.data_source_status_provider.status.state == Interfaces::DataSource::Status::INTERRUPTED || Time.now > deadline
                 sleep 0.01
               end
-              expect(parent.data_source_status_provider.status.state).to eq(Interfaces::DataSource::Status::OFF)
+              expect(parent.data_source_status_provider.status.state).to eq(Interfaces::DataSource::Status::INTERRUPTED)
               expect(parent.instance_variable_get(:@store).selector.defined?).to be true
               expect(parent.fork_snapshot).to be_nil
             ensure

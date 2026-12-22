@@ -61,6 +61,7 @@ get '/' do
       'fdv1-fallback',
       'retry-conformance-fdv1-streaming',
       'retry-conformance-fdv1-polling',
+      'retry-conformance-fdv2',
       'wrapper',
       'service-endpoints',
       'tls:verify-peer',
