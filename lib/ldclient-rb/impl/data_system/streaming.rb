@@ -159,11 +159,9 @@ module LaunchDarkly
                   yield update
                 end
 
-                # When the FDv1 Fallback Directive rode along on a Valid update, close
-                # the stream so the primary synchronizer is stopped once the directive
-                # engages. process_message marks the Update with fallback_to_fdv1 only
-                # on payloads that complete a transfer, so the consumer has already
-                # applied the ChangeSet by the time we get here.
+                # When an update carries the FDv1 Fallback Directive, close the stream
+                # so the primary synchronizer is stopped once the directive engages.
+                # The consumer has already applied any ChangeSet that came with it.
                 if update.fallback_to_fdv1
                   fdv1_fallback_pending = false
                   stop
@@ -274,9 +272,9 @@ module LaunchDarkly
         # @param fdv1_fallback_pending [Boolean] true when the connect-time
         #   response headers carried the FDv1 Fallback Directive. When set,
         #   the next Update that completes a payload transfer (TRANSFER_NONE
-        #   or PAYLOAD_TRANSFERRED) is marked with fallback_to_fdv1: true so
-        #   the consumer can engage the FDv1 Fallback Synchronizer after
-        #   applying the in-flight ChangeSet.
+        #   or PAYLOAD_TRANSFERRED) or reports a goodbye is marked with
+        #   fallback_to_fdv1: true, so the consumer can engage the FDv1
+        #   Fallback Synchronizer after applying any in-flight ChangeSet.
         # @param fdv1_fallback_ttl [Integer, nil] the Fallback TTL of the
         #   pending directive, in seconds
         # @return [LaunchDarkly::Interfaces::DataSystem::Update, nil]
@@ -332,11 +330,16 @@ module LaunchDarkly
           when LaunchDarkly::Interfaces::DataSystem::EventName::GOODBYE
             goodbye = LaunchDarkly::Impl::DataSystem::ProtocolV2::Goodbye.from_h(JSON.parse(message.data, symbolize_names: true))
             @logger.info { "[LDClient] SSE server received goodbye: #{goodbye.reason}" }
+            # The goodbye's own directive takes precedence over a pending one from the connect headers.
             if goodbye.fallback_to_fdv1
+              fdv1_fallback_pending = true
+              fdv1_fallback_ttl = goodbye.fallback_ttl
+            end
+            if fdv1_fallback_pending
               LaunchDarkly::Interfaces::DataSystem::Update.new(
                 state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED,
                 fallback_to_fdv1: true,
-                fallback_ttl: goodbye.fallback_ttl,
+                fallback_ttl: fdv1_fallback_ttl,
                 environment_id: envid
               )
             end

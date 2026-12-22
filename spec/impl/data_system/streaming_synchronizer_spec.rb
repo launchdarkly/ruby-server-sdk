@@ -479,11 +479,42 @@ change_set_builder, envid)
             expect(update.change_set).not_to be_nil
           end
 
+          it "reports a pending directive with its TTL on a goodbye without protocolFallbackTTL" do
+            # A goodbye without a directive of its own.
+            event = MockSSEEvent.new(
+              LaunchDarkly::Interfaces::DataSystem::EventName::GOODBYE,
+              JSON.generate({ reason: "shutdown" })
+            )
+
+            # Process the goodbye while a directive with a 120-second TTL is pending.
+            update = synchronizer.send(:process_message, event, change_set_builder, envid, fdv1_fallback_pending: true, fdv1_fallback_ttl: 120)
+
+            # The update reports the pending directive and its TTL.
+            expect(update.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED)
+            expect(update.fallback_to_fdv1).to be true
+            expect(update.fallback_ttl).to eq(120)
+          end
+
+          it "reports the TTL of a goodbye's own directive instead of a pending directive's TTL" do
+            # A goodbye that carries a 60-second Fallback TTL.
+            event = MockSSEEvent.new(
+              LaunchDarkly::Interfaces::DataSystem::EventName::GOODBYE,
+              JSON.generate({ reason: "fdv1", protocolFallbackTTL: 60 })
+            )
+
+            # Process the goodbye while a directive with a 120-second TTL is pending.
+            update = synchronizer.send(:process_message, event, change_set_builder, envid, fdv1_fallback_pending: true, fdv1_fallback_ttl: 120)
+
+            # The update reports the goodbye's TTL.
+            expect(update.fallback_to_fdv1).to be true
+            expect(update.fallback_ttl).to eq(60)
+          end
+
           it "does not stamp fallback_to_fdv1 on intermediate (non-payload-completing) events" do
-            # The directive is only meaningful once it can ride along on a Valid result that
-            # the consumer can act on. PUT_OBJECT, DELETE_OBJECT, GOODBYE, ERROR don't
+            # The directive is only meaningful once it can ride along on a result that
+            # the consumer can act on. PUT_OBJECT, DELETE_OBJECT, ERROR don't
             # produce Updates -- intermediate events return nil even when the directive is
-            # pending. The signal arrives with the next payload-completing event.
+            # pending. The signal arrives with the next payload-completing event or goodbye.
             put = LaunchDarkly::Impl::DataSystem::ProtocolV2::PutObject.new(
               version: 100,
               kind: LaunchDarkly::Interfaces::DataSystem::ObjectKind::FLAG,
