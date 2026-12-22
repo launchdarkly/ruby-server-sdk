@@ -106,9 +106,9 @@
   <div class="discussion">
     <p>FetchResult pairs the result of an <span class='object_link'><a href="Initializer.html#fetch-instance_method" title="LaunchDarkly::Interfaces::DataSystem::Initializer#fetch (method)">Initializer#fetch</a></span> call with the
 server-directed FDv1 Fallback Directive signal.</p>
-<p>When the LaunchDarkly server returns the <code>X-LD-FD-Fallback: true</code>
-response header on an initializer response, the SDK must apply any
-accompanying payload and then switch to the FDv1 Fallback Synchronizer.
+<p>When the LaunchDarkly server sends the FDv1 Fallback Directive on an
+initializer response, the SDK must apply any accompanying payload and
+then switch to the FDv1 Fallback Synchronizer until the Fallback TTL ends.
 Surfacing this signal alongside the <span class='object_link'><a href="../../Result.html" title="LaunchDarkly::Result (class)">Result</a></span> ensures
 callers cannot silently drop it.</p>
 
@@ -147,6 +147,33 @@ callers cannot silently drop it.</p>
 
   
     <span class="summary_desc"><div class='inline'><p>Whether the server has instructed the SDK to fall back to the FDv1 protocol.</p></div></span>
+  
+</li>
+
+    
+      <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#fallback_ttl-instance_method" title="#fallback_ttl (instance method)">#<strong>fallback_ttl</strong>  &#x21d2; Numeric<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+    
+      <span class="note title readonly">readonly</span>
+    
+    
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The Fallback TTL of the FDv1 fallback directive, in seconds, or nil if it carried none.</p></div></span>
   
 </li>
 
@@ -238,7 +265,7 @@ callers cannot silently drop it.</p>
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#initialize-instance_method" title="#initialize (instance method)">#<strong>initialize</strong>(result:, fallback_to_fdv1: false)  &#x21d2; FetchResult </a>
+      <a href="#initialize-instance_method" title="#initialize (instance method)">#<strong>initialize</strong>(result:, fallback_to_fdv1: false, fallback_ttl: nil)  &#x21d2; FetchResult </a>
     
 
     
@@ -313,7 +340,7 @@ callers cannot silently drop it.</p>
     <div class="method_details first">
   <h3 class="signature first" id="initialize-instance_method">
   
-    #<strong>initialize</strong>(result:, fallback_to_fdv1: false)  &#x21d2; <tt><span class='object_link'><a href="" title="LaunchDarkly::Interfaces::DataSystem::FetchResult (class)">FetchResult</a></span></tt> 
+    #<strong>initialize</strong>(result:, fallback_to_fdv1: false, fallback_ttl: nil)  &#x21d2; <tt><span class='object_link'><a href="" title="LaunchDarkly::Interfaces::DataSystem::FetchResult (class)">FetchResult</a></span></tt> 
   
 
   
@@ -359,6 +386,22 @@ callers cannot silently drop it.</p>
       
     </li>
   
+    <li>
+      
+        <span class='name'>fallback_ttl</span>
+      
+      
+        <span class='type'>(<tt>Numeric</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>The Fallback TTL of the FDv1 fallback directive, in seconds.</p></div>
+      
+    </li>
+  
 </ul>
 
 
@@ -368,17 +411,19 @@ callers cannot silently drop it.</p>
       <pre class="lines">
 
 
-567
-568
-569
-570</pre>
+585
+586
+587
+588
+589</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/data_system.rb', line 567</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/data_system.rb', line 585</span>
 
-<span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span><span class='lparen'>(</span><span class='label'>result:</span><span class='comma'>,</span> <span class='label'>fallback_to_fdv1:</span> <span class='kw'>false</span><span class='rparen'>)</span>
+<span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span><span class='lparen'>(</span><span class='label'>result:</span><span class='comma'>,</span> <span class='label'>fallback_to_fdv1:</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='label'>fallback_ttl:</span> <span class='kw'>nil</span><span class='rparen'>)</span>
   <span class='ivar'>@result</span> <span class='op'>=</span> <span class='id identifier rubyid_result'>result</span>
   <span class='ivar'>@fallback_to_fdv1</span> <span class='op'>=</span> <span class='id identifier rubyid_fallback_to_fdv1'>fallback_to_fdv1</span>
+  <span class='ivar'>@fallback_ttl</span> <span class='op'>=</span> <span class='id identifier rubyid_fallback_ttl'>fallback_ttl</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -432,15 +477,72 @@ callers cannot silently drop it.</p>
       <pre class="lines">
 
 
-561
-562
-563</pre>
+575
+576
+577</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/data_system.rb', line 561</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/data_system.rb', line 575</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_fallback_to_fdv1'>fallback_to_fdv1</span>
   <span class='ivar'>@fallback_to_fdv1</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      
+      <span id=""></span>
+      <div class="method_details ">
+  <h3 class="signature " id="fallback_ttl-instance_method">
+  
+    #<strong>fallback_ttl</strong>  &#x21d2; <tt>Numeric</tt><sup>?</sup>  <span class="extras">(readonly)</span>
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Returns The Fallback TTL of the FDv1 fallback directive, in seconds, or nil if it carried none.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Numeric</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The Fallback TTL of the FDv1 fallback directive, in seconds, or nil if it carried none.</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+578
+579
+580</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/data_system.rb', line 578</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_fallback_ttl'>fallback_ttl</span>
+  <span class='ivar'>@fallback_ttl</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -489,12 +591,12 @@ callers cannot silently drop it.</p>
       <pre class="lines">
 
 
-558
-559
-560</pre>
+572
+573
+574</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/data_system.rb', line 558</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/data_system.rb', line 572</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_result'>result</span>
   <span class='ivar'>@result</span>
@@ -551,12 +653,12 @@ callers cannot silently drop it.</p>
       <pre class="lines">
 
 
-583
-584
-585</pre>
+602
+603
+604</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/data_system.rb', line 583</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/data_system.rb', line 602</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_error'>error</span>
   <span class='ivar'>@result</span><span class='period'>.</span><span class='id identifier rubyid_error'>error</span>
@@ -606,12 +708,12 @@ callers cannot silently drop it.</p>
       <pre class="lines">
 
 
-588
-589
-590</pre>
+607
+608
+609</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/data_system.rb', line 588</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/data_system.rb', line 607</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_exception'>exception</span>
   <span class='ivar'>@result</span><span class='period'>.</span><span class='id identifier rubyid_exception'>exception</span>
@@ -661,12 +763,12 @@ callers cannot silently drop it.</p>
       <pre class="lines">
 
 
-573
-574
-575</pre>
+592
+593
+594</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/data_system.rb', line 573</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/data_system.rb', line 592</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_success?'>success?</span>
   <span class='ivar'>@result</span><span class='period'>.</span><span class='id identifier rubyid_success?'>success?</span>
@@ -716,12 +818,12 @@ callers cannot silently drop it.</p>
       <pre class="lines">
 
 
-578
-579
-580</pre>
+597
+598
+599</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/data_system.rb', line 578</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/data_system.rb', line 597</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_value'>value</span>
   <span class='ivar'>@result</span><span class='period'>.</span><span class='id identifier rubyid_value'>value</span>
@@ -736,7 +838,7 @@ callers cannot silently drop it.</p>
 </div>
 
       <div id="footer">
-  Generated on Mon Dec 21 17:59:49 2026 by
+  Generated on Tue Dec 22 20:24:18 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
   0.9.47 (ruby-3.2.11).
 </div>

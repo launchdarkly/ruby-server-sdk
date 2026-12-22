@@ -453,12 +453,12 @@ initial request only transfer data if changes have occurred.</p>
       <pre class="lines">
 
 
-98
 99
-100</pre>
+100
+101</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/data_system/polling_data_source_builder.rb', line 98</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/data_system/polling_data_source_builder.rb', line 99</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span>
   <span class='ivar'>@requester</span> <span class='op'>=</span> <span class='kw'>nil</span>
@@ -609,14 +609,14 @@ directly; instead, pass the builder to <span class='object_link'><a href="Config
       <pre class="lines">
 
 
-147
 148
 149
 150
-151</pre>
+151
+152</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/data_system/polling_data_source_builder.rb', line 147</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/data_system/polling_data_source_builder.rb', line 148</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_build'>build</span><span class='lparen'>(</span><span class='id identifier rubyid_sdk_key'>sdk_key</span><span class='comma'>,</span> <span class='id identifier rubyid_config'>config</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_http_opts'>http_opts</span> <span class='op'>=</span> <span class='id identifier rubyid_build_http_config'>build_http_config</span>
@@ -750,13 +750,13 @@ value is raised to the minimum.</p>
       <pre class="lines">
 
 
-113
 114
 115
-116</pre>
+116
+117</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/data_system/polling_data_source_builder.rb', line 113</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/data_system/polling_data_source_builder.rb', line 114</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_poll_interval'>poll_interval</span><span class='lparen'>(</span><span class='id identifier rubyid_secs'>secs</span><span class='rparen'>)</span>
   <span class='ivar'>@poll_interval</span> <span class='op'>=</span> <span class='id identifier rubyid_secs'>secs</span>
@@ -896,13 +896,13 @@ custom requester implementation for testing or non-standard environments.</p>
       <pre class="lines">
 
 
-131
 132
 133
-134</pre>
+134
+135</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/data_system/polling_data_source_builder.rb', line 131</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/data_system/polling_data_source_builder.rb', line 132</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_requester'>requester</span><span class='lparen'>(</span><span class='id identifier rubyid_requester'>requester</span><span class='rparen'>)</span>
   <span class='ivar'>@requester</span> <span class='op'>=</span> <span class='id identifier rubyid_requester'>requester</span>
@@ -981,7 +981,7 @@ factory set in <span class='object_link'><a href="../Config.html#socket_factory-
 </div>
 
       <div id="footer">
-  Generated on Mon Dec 21 17:59:48 2026 by
+  Generated on Tue Dec 22 20:24:17 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
   0.9.47 (ruby-3.2.11).
 </div>

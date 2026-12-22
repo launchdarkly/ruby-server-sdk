@@ -221,7 +221,61 @@
   
 
   
-    <span class="summary_desc"><div class='inline'><p>Whether the LaunchDarkly server has instructed the SDK to fall back to the FDv1 protocol (signalled via the <code>X-LD-FD-Fallback</code> response header).</p></div></span>
+    <span class="summary_desc"><div class='inline'><p>Whether the LaunchDarkly server has instructed the SDK to fall back to the FDv1 protocol.</p></div></span>
+  
+</li>
+
+    
+      <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#fallback_ttl-instance_method" title="#fallback_ttl (instance method)">#<strong>fallback_ttl</strong>  &#x21d2; Numeric<sup>?</sup> </a>
+    
+
+    
+  </span>
+  
+  
+  
+    
+      <span class="note title readonly">readonly</span>
+    
+    
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>The Fallback TTL of the FDv1 fallback directive, in seconds, or nil if it carried none.</p></div></span>
+  
+</li>
+
+    
+      <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#reset_threshold_met-instance_method" title="#reset_threshold_met (instance method)">#<strong>reset_threshold_met</strong>  &#x21d2; Boolean </a>
+    
+
+    
+  </span>
+  
+  
+  
+    
+      <span class="note title readonly">readonly</span>
+    
+    
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>True if the synchronizer has just met its retry reset threshold.</p></div></span>
   
 </li>
 
@@ -253,6 +307,33 @@
 </li>
 
     
+      <li class="public ">
+  <span class="summary_signature">
+    
+      <a href="#unexpected_failure-instance_method" title="#unexpected_failure (instance method)">#<strong>unexpected_failure</strong>  &#x21d2; Boolean </a>
+    
+
+    
+  </span>
+  
+  
+  
+    
+      <span class="note title readonly">readonly</span>
+    
+    
+  
+  
+  
+  
+  
+
+  
+    <span class="summary_desc"><div class='inline'><p>True if this update reports an unexpected failure, such as an HTTP 401.</p></div></span>
+  
+</li>
+
+    
   </ul>
 
 
@@ -269,7 +350,7 @@
         <li class="public ">
   <span class="summary_signature">
     
-      <a href="#initialize-instance_method" title="#initialize (instance method)">#<strong>initialize</strong>(state:, change_set: nil, error: nil, fallback_to_fdv1: false, environment_id: nil)  &#x21d2; Update </a>
+      <a href="#initialize-instance_method" title="#initialize (instance method)">#<strong>initialize</strong>(state:, change_set: nil, error: nil, fallback_to_fdv1: false, fallback_ttl: nil, environment_id: nil, unexpected_failure: false, reset_threshold_met: false)  &#x21d2; Update </a>
     
 
     
@@ -300,7 +381,7 @@
     <div class="method_details first">
   <h3 class="signature first" id="initialize-instance_method">
   
-    #<strong>initialize</strong>(state:, change_set: nil, error: nil, fallback_to_fdv1: false, environment_id: nil)  &#x21d2; <tt><span class='object_link'><a href="" title="LaunchDarkly::Interfaces::DataSystem::Update (class)">Update</a></span></tt> 
+    #<strong>initialize</strong>(state:, change_set: nil, error: nil, fallback_to_fdv1: false, fallback_ttl: nil, environment_id: nil, unexpected_failure: false, reset_threshold_met: false)  &#x21d2; <tt><span class='object_link'><a href="" title="LaunchDarkly::Interfaces::DataSystem::Update (class)">Update</a></span></tt> 
   
 
   
@@ -380,6 +461,22 @@
   
     <li>
       
+        <span class='name'>fallback_ttl</span>
+      
+      
+        <span class='type'>(<tt>Numeric</tt>, <tt>nil</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>nil</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>The Fallback TTL of the FDv1 fallback directive, in seconds</p></div>
+      
+    </li>
+  
+    <li>
+      
         <span class='name'>environment_id</span>
       
       
@@ -394,6 +491,38 @@
       
     </li>
   
+    <li>
+      
+        <span class='name'>unexpected_failure</span>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>false</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>Whether the update reports an unexpected failure</p></div>
+      
+    </li>
+  
+    <li>
+      
+        <span class='name'>reset_threshold_met</span>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>)</span>
+      
+      
+        <em class="default">(defaults to: <tt>false</tt>)</em>
+      
+      
+        &mdash;
+        <div class='inline'><p>Whether the synchronizer has just met its retry reset threshold</p></div>
+      
+    </li>
+  
 </ul>
 
 
@@ -403,23 +532,29 @@
       <pre class="lines">
 
 
-537
-538
-539
-540
-541
-542
-543</pre>
+548
+549
+550
+551
+552
+553
+554
+555
+556
+557</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/data_system.rb', line 537</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/data_system.rb', line 548</span>
 
-<span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span><span class='lparen'>(</span><span class='label'>state:</span><span class='comma'>,</span> <span class='label'>change_set:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>error:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>fallback_to_fdv1:</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='label'>environment_id:</span> <span class='kw'>nil</span><span class='rparen'>)</span>
+<span class='kw'>def</span> <span class='id identifier rubyid_initialize'>initialize</span><span class='lparen'>(</span><span class='label'>state:</span><span class='comma'>,</span> <span class='label'>change_set:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>error:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>fallback_to_fdv1:</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='label'>fallback_ttl:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>environment_id:</span> <span class='kw'>nil</span><span class='comma'>,</span> <span class='label'>unexpected_failure:</span> <span class='kw'>false</span><span class='comma'>,</span> <span class='label'>reset_threshold_met:</span> <span class='kw'>false</span><span class='rparen'>)</span>
   <span class='ivar'>@state</span> <span class='op'>=</span> <span class='id identifier rubyid_state'>state</span>
   <span class='ivar'>@change_set</span> <span class='op'>=</span> <span class='id identifier rubyid_change_set'>change_set</span>
   <span class='ivar'>@error</span> <span class='op'>=</span> <span class='id identifier rubyid_error'>error</span>
   <span class='ivar'>@fallback_to_fdv1</span> <span class='op'>=</span> <span class='id identifier rubyid_fallback_to_fdv1'>fallback_to_fdv1</span>
+  <span class='ivar'>@fallback_ttl</span> <span class='op'>=</span> <span class='id identifier rubyid_fallback_ttl'>fallback_ttl</span>
   <span class='ivar'>@environment_id</span> <span class='op'>=</span> <span class='id identifier rubyid_environment_id'>environment_id</span>
+  <span class='ivar'>@unexpected_failure</span> <span class='op'>=</span> <span class='id identifier rubyid_unexpected_failure'>unexpected_failure</span>
+  <span class='ivar'>@reset_threshold_met</span> <span class='op'>=</span> <span class='id identifier rubyid_reset_threshold_met'>reset_threshold_met</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -530,12 +665,12 @@
       <pre class="lines">
 
 
-528
-529
-530</pre>
+530
+531
+532</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/data_system.rb', line 528</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/data_system.rb', line 530</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_environment_id'>environment_id</span>
   <span class='ivar'>@environment_id</span>
@@ -615,8 +750,7 @@
   
 </h3><div class="docstring">
   <div class="discussion">
-    <p>Returns Whether the LaunchDarkly server has instructed the SDK to fall
-back to the FDv1 protocol (signalled via the <code>X-LD-FD-Fallback</code> response header).</p>
+    <p>Returns Whether the LaunchDarkly server has instructed the SDK to fall back to the FDv1 protocol.</p>
 
   </div>
 </div>
@@ -633,8 +767,7 @@ back to the FDv1 protocol (signalled via the <code>X-LD-FD-Fallback</code> respo
       
       
         &mdash;
-        <div class='inline'><p>Whether the LaunchDarkly server has instructed the SDK to fall
-back to the FDv1 protocol (signalled via the <code>X-LD-FD-Fallback</code> response header).</p></div>
+        <div class='inline'><p>Whether the LaunchDarkly server has instructed the SDK to fall back to the FDv1 protocol.</p></div>
       
     </li>
   
@@ -646,15 +779,129 @@ back to the FDv1 protocol (signalled via the <code>X-LD-FD-Fallback</code> respo
       <pre class="lines">
 
 
+524
 525
-526
-527</pre>
+526</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/data_system.rb', line 525</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/data_system.rb', line 524</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_fallback_to_fdv1'>fallback_to_fdv1</span>
   <span class='ivar'>@fallback_to_fdv1</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      
+      <span id=""></span>
+      <div class="method_details ">
+  <h3 class="signature " id="fallback_ttl-instance_method">
+  
+    #<strong>fallback_ttl</strong>  &#x21d2; <tt>Numeric</tt><sup>?</sup>  <span class="extras">(readonly)</span>
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Returns The Fallback TTL of the FDv1 fallback directive, in seconds, or nil if it carried none.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Numeric</tt>, <tt>nil</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>The Fallback TTL of the FDv1 fallback directive, in seconds, or nil if it carried none.</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+527
+528
+529</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/data_system.rb', line 527</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_fallback_ttl'>fallback_ttl</span>
+  <span class='ivar'>@fallback_ttl</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
+      
+      <span id=""></span>
+      <div class="method_details ">
+  <h3 class="signature " id="reset_threshold_met-instance_method">
+  
+    #<strong>reset_threshold_met</strong>  &#x21d2; <tt>Boolean</tt>  <span class="extras">(readonly)</span>
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Returns True if the synchronizer has just met its retry reset threshold.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>True if the synchronizer has just met its retry reset threshold.</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+536
+537
+538</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/data_system.rb', line 536</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_reset_threshold_met'>reset_threshold_met</span>
+  <span class='ivar'>@reset_threshold_met</span>
 <span class='kw'>end</span></pre>
     </td>
   </tr>
@@ -718,13 +965,70 @@ back to the FDv1 protocol (signalled via the <code>X-LD-FD-Fallback</code> respo
 </table>
 </div>
     
+      
+      <span id=""></span>
+      <div class="method_details ">
+  <h3 class="signature " id="unexpected_failure-instance_method">
+  
+    #<strong>unexpected_failure</strong>  &#x21d2; <tt>Boolean</tt>  <span class="extras">(readonly)</span>
+  
+
+  
+
+  
+</h3><div class="docstring">
+  <div class="discussion">
+    <p>Returns True if this update reports an unexpected failure, such as an HTTP 401.</p>
+
+  </div>
+</div>
+<div class="tags">
+  
+<p class="tag_title">Returns:</p>
+<ul class="return">
+  
+    <li>
+      
+      
+        <span class='type'>(<tt>Boolean</tt>)</span>
+      
+      
+      
+        &mdash;
+        <div class='inline'><p>True if this update reports an unexpected failure, such as an HTTP 401.</p></div>
+      
+    </li>
+  
+</ul>
+
+</div><table class="source_code">
+  <tr>
+    <td>
+      <pre class="lines">
+
+
+533
+534
+535</pre>
+    </td>
+    <td>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/interfaces/data_system.rb', line 533</span>
+
+<span class='kw'>def</span> <span class='id identifier rubyid_unexpected_failure'>unexpected_failure</span>
+  <span class='ivar'>@unexpected_failure</span>
+<span class='kw'>end</span></pre>
+    </td>
+  </tr>
+</table>
+</div>
+    
   </div>
 
 
 </div>
 
       <div id="footer">
-  Generated on Mon Dec 21 17:59:49 2026 by
+  Generated on Tue Dec 22 20:24:18 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
   0.9.47 (ruby-3.2.11).
 </div>

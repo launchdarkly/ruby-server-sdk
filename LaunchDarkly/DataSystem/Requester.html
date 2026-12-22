@@ -241,10 +241,11 @@ selector is available (e.g., on the first request).</p></div>
       
       
         &mdash;
-        <div class='inline'><p>A Result whose <code>value</code> is a
-<span class='object_link'><a href="../Interfaces/DataSystem/ChangeSet.html" title="LaunchDarkly::Interfaces::DataSystem::ChangeSet (class)">Interfaces::DataSystem::ChangeSet</a></span> on success and
-whose <code>headers</code> carry response headers in either case (so callers
-can inspect directives such as <code>X-LD-FD-Fallback</code>).</p></div>
+        <div class='inline'><p>On success, a Result whose <code>value</code> is a
+<span class='object_link'><a href="../Interfaces/DataSystem/ChangeSet.html" title="LaunchDarkly::Interfaces::DataSystem::ChangeSet (class)">Interfaces::DataSystem::ChangeSet</a></span>. The built-in
+requesters can instead return an internal Goodbye value. On success or
+failure, the Result's <code>headers</code> carry the response headers, so that
+callers can read directives such as <code>X-LD-FD-Fallback</code>.</p></div>
       
     </li>
   
@@ -269,12 +270,12 @@ can inspect directives such as <code>X-LD-FD-Fallback</code>).</p></div>
       <pre class="lines">
 
 
-51
 52
-53</pre>
+53
+54</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/data_system/polling_data_source_builder.rb', line 51</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/data_system/polling_data_source_builder.rb', line 52</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_fetch'>fetch</span><span class='lparen'>(</span><span class='id identifier rubyid_selector'>selector</span><span class='rparen'>)</span>
   <span class='id identifier rubyid_raise'>raise</span> <span class='const'>NotImplementedError</span>
@@ -311,12 +312,12 @@ The default implementation is a no-op.</p>
       <pre class="lines">
 
 
-62
 63
-64</pre>
+64
+65</pre>
     </td>
     <td>
-      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/data_system/polling_data_source_builder.rb', line 62</span>
+      <pre class="code"><span class="info file"># File 'lib/ldclient-rb/data_system/polling_data_source_builder.rb', line 63</span>
 
 <span class='kw'>def</span> <span class='id identifier rubyid_stop'>stop</span>
   <span class='comment'># Optional - implementations may override if they need cleanup
@@ -331,7 +332,7 @@ The default implementation is a no-op.</p>
 </div>
 
       <div id="footer">
-  Generated on Mon Dec 21 17:59:47 2026 by
+  Generated on Tue Dec 22 20:24:15 2026 by
   <a href="https://yardoc.org" title="Yay! A Ruby Documentation Tool" target="_parent">yard</a>
   0.9.47 (ruby-3.2.11).
 </div>
