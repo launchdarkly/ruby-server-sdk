@@ -1468,6 +1468,56 @@ module LaunchDarkly
               fdv2.stop
             end
           end
+
+          it "returns to the FDv2 synchronizers when the Fallback TTL of a later directive ends" do
+            # Shortens the interval at which the end of the Fallback TTL is checked.
+            stub_const("LaunchDarkly::Impl::DataSystem::FDv2::CONDITION_CHECK_INTERVAL", 0.05)
+
+            requesting = double("requesting_synchronizer", name: "requesting", stop: nil)
+            # The synchronizer requests a fallback to FDv1 for the default Fallback TTL.
+            allow(requesting).to receive(:sync).and_yield(
+              LaunchDarkly::Interfaces::DataSystem::Update.new(state: LaunchDarkly::Interfaces::DataSource::Status::INTERRUPTED, fallback_to_fdv1: true)
+            )
+
+            td = LaunchDarkly::Integrations::TestDataV2.data_source
+            td.update(td.flag("fdv2flag").on(true))
+
+            primary_builder = double("primary_builder")
+            # The primary requests the fallback, and then delivers the flag after the fallback ends.
+            allow(primary_builder).to receive(:build).and_return(requesting, td.test_data_ds_builder.build(sdk_key, config))
+
+            fdv1_stopped = Concurrent::Event.new
+            fdv1 = double("fdv1_synchronizer", name: "fdv1")
+            allow(fdv1).to receive(:sync) do |_store, &block|
+              # The FDv1 synchronizer requests the fallback again for 0.2 seconds, and then keeps running until it is stopped.
+              block.call(LaunchDarkly::Interfaces::DataSystem::Update.new(state: LaunchDarkly::Interfaces::DataSource::Status::VALID, fallback_to_fdv1: true, fallback_ttl: 0.2))
+              fdv1_stopped.wait
+            end
+            allow(fdv1).to receive(:stop) { fdv1_stopped.set }
+
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .initializers(nil)
+              .synchronizers([primary_builder])
+              .fdv1_compatible_synchronizer(double("fdv1_builder", build: fdv1))
+              .build
+
+            flag_seen = Concurrent::Event.new
+            flag_listener = Object.new
+            flag_listener.define_singleton_method(:update) do |_flag_change|
+              flag_seen.set
+            end
+
+            fdv2 = FDv2.new(sdk_key, config, data_system_config)
+            fdv2.flag_change_broadcaster.add_listener(flag_listener)
+
+            fdv2.start
+            begin
+              # Wait for the flag from the primary after the later directive's Fallback TTL ends.
+              expect(flag_seen.wait(2)).to be true
+            ensure
+              fdv2.stop
+            end
+          end
         end
 
         describe "payload filter key" do
