@@ -216,6 +216,77 @@ module LaunchDarkly
             expect(changed.wait(1)).to be_falsey, "Flag change listener was erroneously called"
             expect(changes.length).to eq(0)
           end
+
+          it "does not start the synchronizer thread when stop begins during initialization" do
+            synchronizer_builder = double("synchronizer-builder")
+            allow(synchronizer_builder).to receive(:build)
+            initializer = double("initializer", name: "initializer")
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .initializers([MockBuilder.new(initializer)])
+              .synchronizers([synchronizer_builder])
+              .build
+            fdv2 = FDv2.new(sdk_key, config, data_system_config)
+            stop_event = fdv2.instance_variable_get(:@stop_event)
+            fetching = Concurrent::Event.new
+            # The initializer returns only after stop sets the stop event.
+            allow(initializer).to receive(:fetch) do
+              fetching.set
+              stop_event.wait(5)
+              LaunchDarkly::Interfaces::DataSystem::FetchResult.new(result: LaunchDarkly::Result.fail("stopped"))
+            end
+
+            fdv2.start
+            expect(fetching.wait(1)).to be true
+            fdv2.stop
+
+            expect(fdv2.instance_variable_get(:@threads).map(&:name)).to eq(["FDv2-main"])
+            expect(synchronizer_builder).not_to have_received(:build)
+          end
+
+          it "does not build a synchronizer once the stop event is set" do
+            synchronizer_builder = double("synchronizer-builder")
+            allow(synchronizer_builder).to receive(:build)
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .initializers(nil)
+              .synchronizers([synchronizer_builder])
+              .build
+            fdv2 = FDv2.new(sdk_key, config, data_system_config)
+            stop_event = fdv2.instance_variable_get(:@stop_event)
+
+            # Hold the synchronizer loop after its stop check and before it builds a synchronizer.
+            # This is the point where stop can set the stop event and stop the active synchronizer
+            # before a new synchronizer exists.
+            reached = Concurrent::Event.new
+            resume = Concurrent::Event.new
+            allow(SynchronizerList).to receive(:new).and_wrap_original do |original, *args|
+              list = original.call(*args)
+              held = false
+              allow(list).to receive(:current_index).and_wrap_original do |current_index|
+                unless held
+                  held = true
+                  reached.set
+                  resume.wait(5)
+                end
+                current_index.call
+              end
+              list
+            end
+
+            fdv2.start
+            begin
+              expect(reached.wait(1)).to be true
+              stop_event.set
+              resume.set
+              sync_thread = fdv2.instance_variable_get(:@lock).synchronize do
+                fdv2.instance_variable_get(:@threads).detect { |t| t.name == "FDv2-synchronizers" }
+              end
+              expect(sync_thread.join(1)).not_to be_nil
+              expect(synchronizer_builder).not_to have_received(:build)
+            ensure
+              resume.set
+              fdv2.stop
+            end
+          end
         end
 
         describe "data availability" do

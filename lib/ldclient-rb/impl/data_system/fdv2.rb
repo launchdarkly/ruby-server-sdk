@@ -180,7 +180,9 @@ module LaunchDarkly
           # Start the main coordination thread
           main_thread = Thread.new { run_main_loop }
           main_thread.name = "FDv2-main"
-          @threads << main_thread
+          # The main thread can add the synchronizer thread to the list at the same time. Ruby arrays
+          # are not thread-safe on JRuby, so all access to the list uses the lock.
+          @lock.synchronize { @threads << main_thread }
 
           @ready_event
         end
@@ -197,7 +199,7 @@ module LaunchDarkly
 
           @stop_event.set
 
-          @lock.synchronize do
+          threads = @lock.synchronize do
             if @active_synchronizer
               begin
                 @active_synchronizer.stop
@@ -205,10 +207,12 @@ module LaunchDarkly
                 @logger.error { "[LDClient] Error stopping active data source: #{e.message}" }
               end
             end
+            # The stop event is set, so no thread is added to the list after this copy.
+            @threads.dup
           end
 
           # Wait for all threads to complete
-          @threads.each do |thread|
+          threads.each do |thread|
             next unless thread.alive?
 
             thread.join(5.0) # 5 second timeout
@@ -431,10 +435,18 @@ module LaunchDarkly
             return
           end
 
-          # Start synchronizer loop in a separate thread
-          sync_thread = Thread.new { synchronizer_loop(fallback_ttl) }
-          sync_thread.name = "FDv2-synchronizers"
-          @threads << sync_thread
+          # Start synchronizer loop in a separate thread. The check and the start use the lock, so stop
+          # either joins the new thread or sees that it was not started.
+          @lock.synchronize do
+            if @stop_event.set?
+              @ready_event.set
+              return
+            end
+
+            sync_thread = Thread.new { synchronizer_loop(fallback_ttl) }
+            sync_thread.name = "FDv2-synchronizers"
+            @threads << sync_thread
+          end
         end
 
         #
@@ -487,6 +499,10 @@ module LaunchDarkly
               sync = nil
               begin
                 @lock.synchronize do
+                  # Stop sets the stop event and then stops the active synchronizer under this lock. A
+                  # synchronizer built after that point would never be stopped.
+                  next if @stop_event.set?
+
                   sync = synchronizers.current_builder.build(@sdk_key, @config)
                   if sync.respond_to?(:set_diagnostic_accumulator) && @diagnostic_accumulator
                     sync.set_diagnostic_accumulator(@diagnostic_accumulator)
@@ -510,6 +526,9 @@ module LaunchDarkly
                 synchronizers.next
                 next
               end
+
+              # The data system stopped before the synchronizer was built.
+              break if sync.nil?
 
               @logger.info { "[LDClient] Synchronizer[#{index}] #{sync.name} is starting" }
 
