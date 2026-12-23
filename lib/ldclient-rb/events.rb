@@ -329,6 +329,14 @@ module LaunchDarkly
     def dispatch_event(event, outbox)
       return if @disabled.value
 
+      # A migration op event carries its full context but takes no part in context deduplication:
+      # it emits no index event and does not mark its context as seen, so a later feature or custom
+      # event for the context still introduces it, even if this event is sampled out.
+      if event.is_a?(LaunchDarkly::Impl::MigrationOpEvent)
+        outbox.add_event(event) if @sampler.sample(event.sampling_ratio.nil? ? 1 : event.sampling_ratio)
+        return
+      end
+
       # Always record the event in the summary.
       outbox.add_to_summary(event) unless event.exclude_from_summaries
 
@@ -363,7 +371,6 @@ module LaunchDarkly
 
       return if notice_context(context)
       return if event.is_a?(LaunchDarkly::Impl::IdentifyEvent)
-      return if event.is_a?(LaunchDarkly::Impl::MigrationOpEvent)
 
       yield context unless block.nil?
     end
