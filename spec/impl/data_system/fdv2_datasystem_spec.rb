@@ -1734,6 +1734,124 @@ module LaunchDarkly
             fdv2.stop
           end
         end
+
+        describe "synchronizer stop error handling" do
+          it "fails over to the next synchronizer when a failing synchronizer raises from stop" do
+            primary = double("failing-primary", name: "failing-primary")
+            allow(primary).to receive(:sync).and_raise(StandardError, "sync boom")
+            allow(primary).to receive(:stop).and_raise(StandardError, "stop boom")
+
+            secondary_td = LaunchDarkly::Integrations::TestDataV2.data_source
+            secondary_td.update(secondary_td.flag("flagkey").on(true))
+
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .synchronizers([MockBuilder.new(primary), secondary_td.test_data_ds_builder])
+              .build
+
+            fdv2 = FDv2.new(sdk_key, config, data_system_config)
+            begin
+              ready_event = fdv2.start
+              expect(ready_event.wait(2)).to be true
+
+              deadline = Time.now + 2
+              flag = nil
+              while Time.now < deadline
+                flag = fdv2.store.get(LaunchDarkly::Impl::DataStore::FEATURES, "flagkey")
+                break if flag
+
+                sleep 0.02
+              end
+
+              expect(flag).not_to be_nil
+              expect(fdv2.data_source_status_provider.status.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::VALID)
+            ensure
+              fdv2.stop
+            end
+          end
+
+          it "clears active synchronizer when stop raises during shutdown" do
+            started = Concurrent::Event.new
+            unblock = Concurrent::Event.new
+            sync = double("raising-stop-sync", name: "raising-stop-sync")
+            allow(sync).to receive(:sync) do
+              started.set
+              unblock.wait(2)
+            end
+            allow(sync).to receive(:stop) do
+              unblock.set
+              raise StandardError, "stop boom"
+            end
+
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .synchronizers([MockBuilder.new(sync)])
+              .build
+
+            fdv2 = FDv2.new(sdk_key, config, data_system_config)
+            fdv2.start
+            expect(started.wait(2)).to be true
+
+            expect { fdv2.stop }.not_to raise_error
+            expect(fdv2.instance_variable_get(:@active_synchronizer)).to be_nil
+          end
+
+          it "fails over to the next synchronizer when stop raises NotImplementedError" do
+            primary = double("unimplemented-stop-primary", name: "unimplemented-stop-primary")
+            allow(primary).to receive(:sync).and_raise(StandardError, "sync boom")
+            allow(primary).to receive(:stop).and_raise(NotImplementedError, "stop not implemented")
+
+            secondary_td = LaunchDarkly::Integrations::TestDataV2.data_source
+            secondary_td.update(secondary_td.flag("flagkey").on(true))
+
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .synchronizers([MockBuilder.new(primary), secondary_td.test_data_ds_builder])
+              .build
+
+            fdv2 = FDv2.new(sdk_key, config, data_system_config)
+            begin
+              ready_event = fdv2.start
+              expect(ready_event.wait(2)).to be true
+
+              deadline = Time.now + 2
+              flag = nil
+              while Time.now < deadline
+                flag = fdv2.store.get(LaunchDarkly::Impl::DataStore::FEATURES, "flagkey")
+                break if flag
+
+                sleep 0.02
+              end
+
+              expect(flag).not_to be_nil
+              expect(fdv2.data_source_status_provider.status.state).to eq(LaunchDarkly::Interfaces::DataSource::Status::VALID)
+            ensure
+              fdv2.stop
+            end
+          end
+
+          it "clears active synchronizer when stop raises NotImplementedError during shutdown" do
+            started = Concurrent::Event.new
+            unblock = Concurrent::Event.new
+            sync = double("unimplemented-stop-sync", name: "unimplemented-stop-sync")
+            allow(sync).to receive(:sync) do
+              started.set
+              unblock.wait(2)
+            end
+            allow(sync).to receive(:stop) do
+              unblock.set
+              raise NotImplementedError, "stop not implemented"
+            end
+
+            data_system_config = LaunchDarkly::DataSystem::ConfigBuilder.new
+              .synchronizers([MockBuilder.new(sync)])
+              .build
+
+            fdv2 = FDv2.new(sdk_key, config, data_system_config)
+            fdv2.start
+            expect(started.wait(2)).to be true
+
+            expect { fdv2.stop }.not_to raise_error
+            expect(fdv2.instance_variable_get(:@active_synchronizer)).to be_nil
+          end
+        end
       end
     end
   end

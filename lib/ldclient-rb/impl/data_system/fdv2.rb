@@ -201,7 +201,7 @@ module LaunchDarkly
             if @active_synchronizer
               begin
                 @active_synchronizer.stop
-              rescue => e
+              rescue StandardError, ScriptError => e
                 @logger.error { "[LDClient] Error stopping active data source: #{e.message}" }
               end
             end
@@ -538,8 +538,13 @@ module LaunchDarkly
             # Ensure we always set the ready event when exiting
             @ready_event.set
             @lock.synchronize do
-              @active_synchronizer&.stop
-              @active_synchronizer = nil
+              begin
+                @active_synchronizer&.stop
+              rescue StandardError, ScriptError => e
+                @logger.error { "[LDClient] Error stopping active synchronizer: #{e.message}" }
+              ensure
+                @active_synchronizer = nil
+              end
             end
           end
         end
@@ -660,7 +665,11 @@ module LaunchDarkly
             park_current(synchronizers, synchronizer.name, error_info)
             return SyncResult::PARK
           ensure
-            synchronizer.stop
+            begin
+              synchronizer.stop
+            rescue StandardError, ScriptError => e
+              @logger.error { "[LDClient] Error stopping synchronizer '#{synchronizer.name}': #{e.message}" }
+            end
             timer.stop
             sync_reader.join(0.5) if sync_reader.alive?
           end
